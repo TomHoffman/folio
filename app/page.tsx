@@ -1,5 +1,7 @@
 import { HomeFeaturePanel } from "@/components/HomeFeaturePanel";
 import { HomeFeaturedGrids } from "@/components/HomeFeaturedGrids";
+import { HomeHeroBall } from "@/components/HomeHeroBall";
+import { HomeHeroBallSettings } from "@/components/HomeHeroBallSettings";
 import { HomeHeroWordmark } from "@/components/HomeHeroWordmark";
 import { LogoGrid } from "@/components/LogoGrid";
 import { visibleProjectsForHomeFeatured } from "@/data/projects";
@@ -16,6 +18,9 @@ export default function HomePage() {
       key="route-home"
     >
       <HomeHeroWordmark />
+      <HomeHeroBall />
+      {/* Temporary tuning controls: remove this line to hide them. */}
+      <HomeHeroBallSettings />
       <HomeFeaturePanel />
       <LogoGrid
         title="Clients"

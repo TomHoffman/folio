@@ -1,0 +1,564 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { ballPlayback } from "@/lib/ballPlayback";
+import { BALL_PALETTE, ballSettings } from "@/lib/ballSettings";
+import {
+  createBall,
+  joltBall,
+  LETTER_SHAPES,
+  magnetField,
+  MAX_STEP,
+  placeLetter,
+  stepBalls,
+  wakeBall,
+  type Ball,
+  type World,
+} from "@/lib/heroBall";
+import styles from "./HomeHeroBall.module.css";
+
+/** Corner radius of the panel the balls land on. */
+const LEDGE_RADIUS = 24;
+/** Gap between a button and a ball appearing below it (not used when balls start inside it). */
+const SPAWN_GAP = 20;
+/** Pause before the first ball appears, then between each ball appearing and dropping. */
+const APPEAR_DELAY_MS = 700;
+const DROP_DELAY_MS = 80;
+/** The slowest sideways drift a ball starts with, as a share of the fastest (the setting). */
+const DRIFT_MIN_SHARE = 0.58;
+/**
+ * Inertia on scrolling up. Speeds are px/s of scroll: below `min` nothing moves, above `max` it
+ * counts as `max`, and `share` of the speed goes into the balls (times the setting).
+ */
+const SCROLL_JOLT = { share: 0.22, min: 200, max: 5000, step: 150 };
+/** How hard a click on the hero throws the balls, px/s: about a quick flick of the scroll wheel. */
+const CLICK_LIFT = 500;
+/** Scroll events closer together than this belong to the same gesture. */
+const GESTURE_GAP_MS = 150;
+/** The stretch of scrolling the speed is measured over. */
+const SPEED_WINDOW_MS = 100;
+
+/**
+ * How a bounce looks, drawn on top of the physics, which keeps every ball a circle. A hit
+ * squashes the ball against the surface (`squash`, 1 is none), then a spring eases it back, past
+ * round into a slight stretch, a couple of times. `squash` is the share of the ball's length lost
+ * along the surface normal; the sideways bulge is half that.
+ */
+const SQUASH = {
+  /** The most a hard hit flattens a ball, at a setting of 1. */
+  peak: 0.4,
+  /** Impacts below this speed (px/s) leave the ball round, and `full` flattens it completely. */
+  min: 120,
+  full: 1000,
+  /** Spring, per second: stiff enough to be quick, loose enough to overshoot. */
+  stiffness: 1100,
+  damping: 17,
+};
+
+type Dropped = {
+  ball: Ball;
+  element: HTMLSpanElement;
+  /** False while it hangs below the button before its drop. */
+  moving: boolean;
+  /** Impact squash and its rate of change, with the normal it acts along. */
+  squash: number;
+  squashRate: number;
+  squashNx: number;
+  squashNy: number;
+  /** How many of the ball's bounces have been drawn. */
+  hitsSeen: number;
+  /** Whether its first bounce has already made the other balls hop. */
+  landed: boolean;
+};
+
+/**
+ * Balls that drop from the hero's pause/play button, bounce off the wordmark and come to rest where they
+ * land: in a letter, on the panel below, over its side at the bottom of the page, or on top of
+ * each other. They launch every few seconds until the button pauses them, and not while the hero
+ * is scrolled out of view; balls already on their way carry on. With reduced motion it starts
+ * paused. Scrolling up jolts them: the quicker the scroll, the higher they jump. So does
+ * clicking anywhere in the hero (other than its button). The cursor acts as a light magnet,
+ * dragging balls left or right towards it, never up.
+ *
+ * It finds what it interacts with by data attributes: `data-ball-origin` (the button),
+ * `data-ball-letter` (a key of `LETTER_SHAPES`) and `data-ball-ledge`. Size, frequency, gravity
+ * and the rest come from `ballSettings`, and are read as they change.
+ */
+export function HomeHeroBall() {
+  const layerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const layer = layerRef.current;
+    const root = layer?.parentElement;
+    if (!layer || !root) return;
+    const button = root.querySelector("[data-ball-origin]");
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const balls: Dropped[] = [];
+    /** The mouse, in viewport coordinates. Null when it is outside the page or this is touch. */
+    let pointer: { x: number; y: number } | null = null;
+    let world: World | null = null;
+    let frame = 0;
+    let previousTime = 0;
+    let cancelled = false;
+    let launcher = 0;
+    const timers = new Set<number>();
+    const later = (task: () => void, delay: number) => {
+      const timer = window.setTimeout(() => {
+        timers.delete(timer);
+        task();
+      }, delay);
+      timers.add(timer);
+    };
+
+    /** Everything in coordinates relative to the layer, so it scrolls with the page. */
+    const measure = (): World => {
+      const origin = layer.getBoundingClientRect();
+      const relative = (node: Element) => {
+        const box = node.getBoundingClientRect();
+        return {
+          left: box.left - origin.left,
+          top: box.top - origin.top,
+          width: box.width,
+          height: box.height,
+        };
+      };
+      const letters = Array.from(root.querySelectorAll<HTMLElement>("[data-ball-letter]")).map(
+        (node) =>
+          placeLetter(
+            LETTER_SHAPES[node.dataset.ballLetter as keyof typeof LETTER_SHAPES],
+            relative(node),
+          ),
+      );
+      const panel = root.querySelector("[data-ball-ledge]");
+      const box = panel ? relative(panel) : null;
+      return {
+        width: document.documentElement.clientWidth,
+        letters,
+        ledge: box
+          ? {
+              left: box.left,
+              right: box.left + box.width,
+              top: box.top,
+              bottom: box.top + box.height,
+              radius: LEDGE_RADIUS,
+            }
+          : null,
+        // The body, not the scroll height, which the balls themselves could stretch.
+        floor: document.body.getBoundingClientRect().bottom - origin.top,
+        gravity: ballSettings.get().gravity,
+        bounce: ballSettings.get().bounce,
+        magnet:
+          pointer && !reducedMotion && ballSettings.get().magnet > 0
+            ? {
+                x: pointer.x - origin.left,
+                y: pointer.y - origin.top,
+                reach: ballSettings.get().magnetReach,
+                strength: ballSettings.get().magnet,
+              }
+            : null,
+        jelly: ballSettings.get().jelly,
+        jellySpeed: ballSettings.get().jellySpeed,
+      };
+    };
+
+    const draw = ({ ball, element, squash, squashNx, squashNy }: Dropped) => {
+      // Never past the page bottom, even by a nudge from another ball: it would add scroll.
+      const y = world ? Math.min(ball.y, world.floor - ball.radius) : ball.y;
+      element.style.translate = `${ball.x - ball.baseRadius}px ${y - ball.baseRadius}px`;
+      const parts: string[] = [];
+      if (Math.abs(squash) > 0.002) {
+        // Flattened against the surface, which it stays on: shifted by the half it lost.
+        const shift = squash * ball.baseRadius;
+        parts.push(
+          `translate(${-squashNx * shift}px, ${-squashNy * shift}px)`,
+          `rotate(${Math.atan2(squashNy, squashNx)}rad)`,
+          `scale(${1 - squash}, ${1 + squash * 0.5})`,
+        );
+      }
+      // Squeezed along the pinch, and bulging a little the other way.
+      if (ball.squeeze) {
+        parts.push(
+          `rotate(${ball.squeezeAngle}rad) scale(${1 - ball.squeeze}, ${1 + ball.squeeze * 0.4})`,
+        );
+      }
+      element.style.transform = parts.join(" ");
+    };
+
+    const dropping = () => balls.filter((item) => item.moving).map((item) => item.ball);
+
+    /** Re-reads the page, carrying sleeping balls along if the layout moved under them. */
+    const refresh = () => {
+      const next = measure();
+      if (world) {
+        for (const { ball } of balls) {
+          if (next.width !== world.width) {
+            ball.x *= next.width / world.width;
+            ball.asleep = false;
+            ball.rest.time = 0;
+          }
+          if (!ball.asleep) continue;
+          const shift = ball.fallen
+            ? next.floor - world.floor
+            : next.ledge && world.ledge
+              ? next.ledge.top - world.ledge.top
+              : 0;
+          ball.y += shift;
+          ball.rest.y += shift;
+        }
+      }
+      world = next;
+      return next;
+    };
+
+    /** Draws new bounces as a squash and lets the spring ease each ball back. */
+    const springs = (seconds: number): boolean => {
+      const intensity = ballSettings.get().squash;
+      let active = false;
+      for (const item of balls) {
+        const { ball } = item;
+        if (ball.hits !== item.hitsSeen) {
+          item.hitsSeen = ball.hits;
+          // The first real bounce of a new ball makes every other ball hop.
+          const { landingJump } = ballSettings.get();
+          if (!item.landed && item.moving && ball.hitSpeed >= SQUASH.min) {
+            item.landed = true;
+            if (!reducedMotion && landingJump) {
+              for (const other of balls) {
+                if (other !== item && other.moving) joltBall(other.ball, CLICK_LIFT * landingJump);
+              }
+              active = true;
+            }
+          }
+          const amount = Math.min(
+            1,
+            Math.max(0, (ball.hitSpeed - SQUASH.min) / (SQUASH.full - SQUASH.min)),
+          );
+          const peak = Math.min(0.6, SQUASH.peak * amount * intensity);
+          // Never softens a squash still on its way out, and only flattens: no stretch to start.
+          if (peak > item.squash) {
+            item.squash = peak;
+            item.squashRate = 0;
+            item.squashNx = ball.hitNx;
+            item.squashNy = ball.hitNy;
+          }
+          ball.hitSpeed = 0;
+        }
+        if (item.squash === 0 && item.squashRate === 0) continue;
+        // Small steps, so the spring stays stable when frames are slow.
+        const steps = Math.ceil(seconds / 0.008);
+        const dt = seconds / steps;
+        for (let i = 0; i < steps; i++) {
+          item.squashRate +=
+            (-SQUASH.stiffness * item.squash - SQUASH.damping * item.squashRate) * dt;
+          item.squash += item.squashRate * dt;
+        }
+        if (Math.abs(item.squash) < 0.002 && Math.abs(item.squashRate) < 0.05) {
+          item.squash = 0;
+          item.squashRate = 0;
+        } else {
+          active = true;
+        }
+      }
+      return active;
+    };
+
+    const tick = (time: number) => {
+      frame = 0;
+      const current = refresh();
+      const moving = dropping();
+      // Capped so a stalled or background tab doesn't make the balls jump.
+      const elapsed = Math.min(0.05, previousTime ? (time - previousTime) / 1000 : 1 / 60);
+      let remaining = Math.min(elapsed, previousTime ? elapsed : MAX_STEP);
+      previousTime = time;
+
+      let awake = moving.some((ball) => !ball.asleep);
+      while (awake && remaining > 0) {
+        const dt = Math.min(MAX_STEP, remaining);
+        remaining -= dt;
+        awake = stepBalls(moving, current, dt);
+      }
+      // A ball that has just landed is still easing back after the physics has stopped.
+      const easing = springs(elapsed);
+      balls.forEach(draw);
+      if (awake || easing) frame = window.requestAnimationFrame(tick);
+    };
+
+    /** Restarts the loop if any ball has somewhere to go. */
+    const wake = () => {
+      if (frame || !dropping().some((ball) => !ball.asleep)) return;
+      previousTime = 0;
+      frame = window.requestAnimationFrame(tick);
+    };
+
+    const relayout = () => {
+      refresh();
+      balls.forEach(draw);
+      wake();
+    };
+
+    /**
+     * Where a ball of this radius appears: at the centre of the origin when that is marked
+     * `inside` (the pill's dot), otherwise below the button.
+     */
+    const spawnPoint = (radius: number) => {
+      const origin = layer.getBoundingClientRect();
+      const box = button!.getBoundingClientRect();
+      const x = box.left + box.width / 2 - origin.left;
+      const inside = button!.getAttribute("data-ball-origin") === "inside";
+      const y = inside
+        ? box.top + box.height / 2 - origin.top
+        : box.bottom - origin.top + SPAWN_GAP + radius;
+      return { x, y };
+    };
+
+    /** A mixed ball keeps its own random colour; otherwise it follows the layer's one colour. */
+    const colourBall = (element: HTMLElement, mixed: boolean) => {
+      if (mixed) {
+        const pick = BALL_PALETTE[Math.floor(Math.random() * BALL_PALETTE.length)];
+        element.style.setProperty("--ball-colour", pick);
+      } else {
+        element.style.removeProperty("--ball-colour");
+      }
+    };
+
+    /** Puts a new ball at the origin; it hangs there until it is set moving. */
+    const addBall = (): Dropped | null => {
+      if (cancelled || !button) return null;
+      const current = refresh();
+      const { sizeMin, sizeMax, drift } = ballSettings.get();
+      const low = Math.min(sizeMin, sizeMax);
+      const size = low + Math.random() * (Math.max(sizeMin, sizeMax) - low);
+      const radius = Math.min(size / 2, current.width / 2);
+      const direction = Math.random() < 0.5 ? -1 : 1;
+      const slowest = drift * DRIFT_MIN_SHARE;
+      const spawn = spawnPoint(radius);
+      const ball = createBall(
+        spawn.x,
+        spawn.y,
+        direction * (slowest + Math.random() * (drift - slowest)),
+        radius,
+      );
+      const element = document.createElement("span");
+      element.className = styles.ball;
+      element.style.width = element.style.height = `${radius * 2}px`;
+      colourBall(element, ballSettings.get().mixed);
+      layer.appendChild(element);
+      const item: Dropped = {
+        ball,
+        element,
+        moving: false,
+        squash: 0,
+        squashRate: 0,
+        squashNx: 0,
+        squashNy: -1,
+        hitsSeen: 0,
+        landed: false,
+      };
+      balls.push(item);
+      trim();
+      draw(item);
+      return item;
+    };
+
+    /** Takes away the oldest balls beyond the most allowed. */
+    const trim = () => {
+      const most = Math.max(1, ballSettings.get().maxBalls);
+      while (balls.length > most) {
+        const oldest = balls[0];
+        // Anything stacked on it has to fall.
+        wakeBall(oldest.ball, dropping());
+        balls.shift();
+        oldest.element.remove();
+      }
+      wake();
+    };
+
+    const drop = (item: Dropped) => {
+      item.moving = true;
+      wake();
+    };
+
+    /** Whether a ball is still where the next one would appear. */
+    const spawnTaken = () => {
+      if (!button) return true;
+      // The largest a new ball could be, so a smaller one never lands on top of a ball.
+      const { sizeMin, sizeMax } = ballSettings.get();
+      const radius = Math.max(sizeMin, sizeMax) / 2;
+      const { x, y } = spawnPoint(radius);
+      return balls.some(({ ball }) => Math.hypot(ball.x - x, ball.y - y) < radius + ball.radius);
+    };
+
+    // No launches once the hero has scrolled right out of view. The timer keeps running, so they
+    // pick up again on the way back, unless the button has paused them.
+    let heroInView = true;
+    const hero = button?.closest("section");
+    const heroObserver = new IntersectionObserver((entries) => {
+      heroInView = entries[entries.length - 1].isIntersecting;
+    });
+    if (hero) heroObserver.observe(hero);
+
+    const launch = () => {
+      // Also skipped while hidden or blocked, so balls don't heap up on one spot and burst apart.
+      if (!heroInView || document.hidden || spawnTaken()) return;
+      const item = addBall();
+      if (item) later(() => drop(item), DROP_DELAY_MS);
+    };
+
+    const schedule = () => {
+      window.clearInterval(launcher);
+      launcher = window.setInterval(launch, ballSettings.get().interval * 1000);
+    };
+
+    const start = () => {
+      launch();
+      schedule();
+    };
+
+    ballPlayback.set(!reducedMotion);
+    let unsubscribe = () => {};
+
+    // Settings changing mid-flight: colour reaches every ball, a new interval restarts the clock
+    // (without an extra launch), a lower limit removes the oldest balls. Size and drift apply to
+    // the balls launched after. Jelliness wakes the balls that are stuck.
+    let applied = ballSettings.get();
+    const applySettings = () => {
+      const next = ballSettings.get();
+      layer.style.setProperty("--ball-colour", next.colour);
+      if (next.mixed !== applied.mixed) balls.forEach((item) => colourBall(item.element, next.mixed));
+      if (next.maxBalls < applied.maxBalls) trim();
+      if (next.magnet !== applied.magnet || next.magnetReach !== applied.magnetReach) {
+        // Next tick's world has the new magnet; wake what it now reaches.
+        window.requestAnimationFrame(wakeNearCursor);
+      }
+      // Sleeping balls are woken to try the new softness: a stuck one may now squeeze through.
+      if (next.jelly !== applied.jelly || next.jellySpeed !== applied.jellySpeed) {
+        balls.forEach(({ ball }) => wakeBall(ball, []));
+      }
+      if (next.interval !== applied.interval && ballPlayback.isPlaying() && launcher) schedule();
+      applied = next;
+      relayout();
+    };
+    layer.style.setProperty("--ball-colour", applied.colour);
+    const unsubscribeSettings = ballSettings.subscribe(applySettings);
+    const unsubscribeClear = ballSettings.onClear(() => {
+      balls.splice(0).forEach((item) => item.element.remove());
+    });
+
+    // Wait for fonts, so the button is where it will stay.
+    document.fonts.ready.then(() => {
+      if (cancelled) return;
+      later(() => {
+        unsubscribe = ballPlayback.subscribe(() => {
+          if (!ballPlayback.isPlaying()) {
+            window.clearInterval(launcher);
+            return;
+          }
+          // A ball still waiting under the button (reduced motion) goes first.
+          balls.filter((item) => !item.moving).forEach(drop);
+          start();
+        });
+        if (ballPlayback.isPlaying()) start();
+        // With reduced motion, show one ball sitting still until play is pressed.
+        else if (reducedMotion) addBall();
+      }, APPEAR_DELAY_MS);
+    });
+
+    // Recent scroll positions, and how much of this gesture's speed the balls have been given.
+    let samples = [{ time: 0, y: window.scrollY }];
+    let given = 0;
+    const onScroll = () => {
+      const time = performance.now();
+      const y = window.scrollY;
+      const last = samples[samples.length - 1];
+      if (time - last.time > GESTURE_GAP_MS) {
+        samples = [{ time: time - 16, y: last.y }];
+        given = 0;
+      }
+      samples.push({ time, y });
+      while (samples.length > 2 && time - samples[0].time > SPEED_WINDOW_MS) samples.shift();
+
+      // Positive while scrolling up.
+      const from = samples[0];
+      const speed = Math.min(
+        SCROLL_JOLT.max,
+        ((from.y - y) * 1000) / Math.max(SPEED_WINDOW_MS / 2, time - from.time),
+      );
+      if (speed <= 0) {
+        given = 0;
+        return;
+      }
+      // Only a gain in speed pushes the balls, so a steady scroll doesn't keep throwing them.
+      if (reducedMotion || !ballSettings.get().scrollJolt || speed < SCROLL_JOLT.min || speed - given < SCROLL_JOLT.step) return;
+      const lift = (speed - given) * SCROLL_JOLT.share * ballSettings.get().scrollJolt;
+      given = speed;
+      dropping().forEach((ball) => joltBall(ball, lift));
+      wake();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+
+    // A click anywhere in the hero throws every ball, like a quick scroll up. Buttons and links
+    // keep their own job, so the play/pause button doesn't also jolt.
+    const onHeroClick = (event: MouseEvent) => {
+      const { clickJolt } = ballSettings.get();
+      if (reducedMotion || !clickJolt) return;
+      if (event.target instanceof Element && event.target.closest("a, button")) return;
+      dropping().forEach((ball) => joltBall(ball, CLICK_LIFT * clickJolt));
+      wake();
+    };
+    hero?.addEventListener("click", onHeroClick);
+
+    // The cursor draws balls in. Balls at rest in its field are woken, as it moves or the page
+    // scrolls under it; ones it can't shift settle again.
+    const wakeNearCursor = () => {
+      const { magnet } = refresh();
+      if (!magnet) return;
+      for (const { ball } of balls) {
+        if (ball.asleep && magnetField(ball, magnet) > 0) wakeBall(ball, dropping());
+      }
+      wake();
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch") {
+        pointer = null;
+        return;
+      }
+      pointer = { x: event.clientX, y: event.clientY };
+      wakeNearCursor();
+    };
+    const onPointerLeave = () => {
+      pointer = null;
+      refresh();
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.documentElement.addEventListener("pointerleave", onPointerLeave);
+    window.addEventListener("scroll", wakeNearCursor, { passive: true });
+
+    // The body too: the page bottom moves as images and sections below load.
+    const resizeObserver = new ResizeObserver(relayout);
+    resizeObserver.observe(root);
+    resizeObserver.observe(document.body);
+    window.addEventListener("resize", relayout);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+      window.clearInterval(launcher);
+      timers.forEach((timer) => window.clearTimeout(timer));
+      unsubscribe();
+      unsubscribeSettings();
+      unsubscribeClear();
+      resizeObserver.disconnect();
+      heroObserver.disconnect();
+      window.removeEventListener("resize", relayout);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", wakeNearCursor);
+      window.removeEventListener("pointermove", onPointerMove);
+      document.documentElement.removeEventListener("pointerleave", onPointerLeave);
+      hero?.removeEventListener("click", onHeroClick);
+      balls.forEach((item) => item.element.remove());
+    };
+  }, []);
+
+  return <div ref={layerRef} className={styles.layer} aria-hidden="true" />;
+}

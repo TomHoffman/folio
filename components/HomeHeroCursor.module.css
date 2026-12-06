@@ -1,0 +1,25 @@
+/* Fixed to the viewport and moved with `translate`; the bubble is centred on that point. */
+.wrap {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transition: opacity 300ms ease-out;
+}
+
+/* The same 40px bubble as the hero grid cards, white at 70%. */
+.bubble {
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border-radius: 9999px;
+  background-color: rgba(255, 255, 255, 0.7);
+}
+
+/* White would vanish on the light page. */
+:global(html:not(.dark)) .bubble {
+  background-color: rgba(22, 22, 22, 0.7);
+}

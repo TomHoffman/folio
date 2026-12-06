@@ -16,6 +16,17 @@
   min-height: 100vh;
   min-height: 100svh;
   padding: clamp(3rem, 10.26vh, 8rem) 0 clamp(1.5rem, 4.95vh, 4rem);
+
+  /* Clicking around the hero (it jolts the balls) must not select the wordmark or copy. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.hero img,
+.hero svg {
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 :global(html.dark) .hero {
@@ -109,4 +120,117 @@
 .letterF2 {
   left: 84.822%;
   width: 15.178%;
+}
+
+/*
+ * Availability button, from Figma "Website 2026" frame `6890:47343`: the pill with a yellow dot.
+ * The dot gives off the same beacon pulse as the availability pill on the earlier home design
+ * (`AvailabilityContact.module.css`), and is where the balls come from.
+ */
+.hero {
+  --hero-button-text: var(--color-text-primary);
+}
+
+:global(html.dark) .hero {
+  --hero-button-text: #c1e0ed;
+}
+
+.availability {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  margin-top: 20px;
+  padding: 0 18.5px 0 15.5px;
+  border: 1px solid var(--hero-button-border);
+  border-radius: 128px;
+  background-color: var(--hero-button-bg);
+  color: var(--hero-button-text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 24px;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.availability:focus-visible {
+  outline: 2px solid var(--color-masthead-dim);
+  outline-offset: 4px;
+}
+
+.availabilityLabel {
+  /* Figma sits the text 2px above centre. */
+  padding-bottom: 2px;
+}
+
+/* The 14px frame from Figma, with its 10px dot centred in it. */
+.availabilityDot {
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+}
+
+.availabilityDot::before,
+.availabilityDot::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.availabilityDot::after {
+  background: #ffdb12;
+}
+
+/*
+ * The beacon: a ring that grows from the dot and fades, as on the earlier availability pill.
+ * Off unless the dot is marked `data-pulse="true"` (see `SHOW_PULSE` in HomeHeroBallToggle).
+ */
+.availabilityDot::before {
+  z-index: -1;
+  background: #ffdb12;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Pulsing means balls are launching; paused, the dot is still. */
+.availabilityDot[data-pulse="true"][data-playing="true"]::before {
+  opacity: 0.3;
+  animation: availabilityBeacon 1.5s ease-in-out infinite;
+}
+
+@keyframes availabilityBeacon {
+  0% {
+    transform: scale(1);
+    opacity: 0.3;
+  }
+
+  100% {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .availabilityDot[data-pulse="true"]::before {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* The hero's bubble cursor (`HomeHeroCursor`) replaces the pointer; buttons keep theirs. */
+.hero[data-custom-cursor="true"] {
+  cursor: none;
+}
+
+.hero[data-custom-cursor="true"] .availability,
+.hero[data-custom-cursor="true"] .more {
+  cursor: pointer;
 }

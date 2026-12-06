@@ -115,6 +115,18 @@ const HOME_HERO_CLUSTER4_PAN_UNLOCK_MS = 200;
 /** First pan transform duration — keep in sync with `--hero-cluster4-pan-boot-ms` on the hero. */
 const HOME_HERO_CLUSTER4_PAN_BOOT_MS = 800;
 
+/**
+ * Embedded grid only: the intro starts once its top is this far up the screen (the bottom 40%
+ * of the viewport is ignored), so it plays where it can be seen rather than on page load.
+ */
+const EMBEDDED_INTRO_ROOT_MARGIN = "0px 0px -40% 0px";
+
+/**
+ * Embedded grid only: whether it pans to the active card when it scrolls into view. Off, the grid
+ * starts already there. The pulse plays either way. Set to true to bring the pan back.
+ */
+const EMBEDDED_OPENING_PAN: boolean = false;
+
 /** Clear PanBoot class after the boot transition can finish. */
 const HOME_HERO_CLUSTER4_PAN_BOOT_CLEAR_MS = HOME_HERO_CLUSTER4_PAN_BOOT_MS + 150;
 
@@ -406,9 +418,11 @@ export type HomepageHeroVariant = "full" | "cluster4Only";
 
 type HomepageHeroProps = {
   variant?: HomepageHeroVariant;
+  /** Sits inside another section, which provides the spacing and the entrance animation. */
+  embedded?: boolean;
 };
 
-export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
+export function HomepageHero({ variant = "full", embedded = false }: HomepageHeroProps) {
   const cluster4Only = variant === "cluster4Only";
   const infiniteGrid = cluster4Only;
   const [timeLabel, setTimeLabel] = useState("00:00");
@@ -467,7 +481,28 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
   /** After row1 enter (or immediately when `prefers-reduced-motion`). Pulse / hints. */
   const [cluster4IntroUnlocked, setCluster4IntroUnlocked] = useState(false);
   /** Earlier unlock so the first grid pan can overlap row1’s enter animation. */
-  const [cluster4PanUnlocked, setCluster4PanUnlocked] = useState(false);
+  const openingPan = !embedded || EMBEDDED_OPENING_PAN;
+  const [cluster4PanUnlocked, setCluster4PanUnlocked] = useState(!openingPan);
+  /** The intro timers wait for this. Always true unless embedded further down a page. */
+  const [introStarted, setIntroStarted] = useState(!embedded);
+  const sectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (introStarted) return;
+    const section = sectionRef.current;
+    if (!section || typeof IntersectionObserver === "undefined") {
+      setIntroStarted(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setIntroStarted(true);
+      },
+      { rootMargin: EMBEDDED_INTRO_ROOT_MARGIN },
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [introStarted]);
 
   const [mobileCarouselCards, setMobileCarouselCards] = useState(HOME_HERO_GRID_CARD_IDS);
 
@@ -564,22 +599,24 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
   }, [cluster4IntroUnlocked]);
 
   useEffect(() => {
+    if (!introStarted) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setTimeout(
       () => setCluster4PanUnlocked(true),
       HOME_HERO_CLUSTER4_PAN_UNLOCK_MS,
     );
     return () => window.clearTimeout(id);
-  }, []);
+  }, [introStarted]);
 
   useEffect(() => {
+    if (!introStarted) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setTimeout(
       () => setCluster4IntroUnlocked(true),
       HOME_HERO_ROW1_ENTER_END_MS,
     );
     return () => window.clearTimeout(id);
-  }, []);
+  }, [introStarted]);
 
   useEffect(() => {
     if (!showOneTimePanelPulse) return;
@@ -616,6 +653,7 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
   }, [cluster4IntroUnlocked]);
 
   useEffect(() => {
+    if (!introStarted) return;
     const mq = window.matchMedia("(max-width: 1023px)");
     let timeoutId: number | undefined;
     const PERIOD_MS = 7000;
@@ -651,7 +689,7 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
       mq.removeEventListener("change", sync);
       clearTimer();
     };
-  }, [mobileGridActive.row, mobileGridActive.col]);
+  }, [introStarted, mobileGridActive.row, mobileGridActive.col]);
 
   useEffect(() => {
     if (!cluster4DesktopPanBoot) return;
@@ -767,7 +805,7 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
     const idealTx =
       vw / 2 -
       acx +
-      (desktopBentoPanNudge
+      (desktopBentoPanNudge && !embedded
         ? DESKTOP_BENTO_PAN_OFFSET_X + DESKTOP_BENTO_PAN_NUDGE_X
         : 0);
 
@@ -799,6 +837,7 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
     desktopBentoActive.card,
     desktopWideEnabled,
     desktopBentoPanNudge,
+    embedded,
   ]);
 
   useLayoutEffect(() => {
@@ -1140,10 +1179,14 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
 
   return (
     <section
+      ref={sectionRef}
+      // A tap or click before the threshold starts the intro, so the grid can respond to it.
+      onPointerDown={() => setIntroStarted(true)}
       className={[
-        projectGridStyles.pageInset,
+        embedded ? "" : projectGridStyles.pageInset,
         styles.hero,
         cluster4Only ? styles.heroCluster4Only : "",
+        embedded ? styles.heroEmbedded : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -1157,7 +1200,7 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
       <div
         className={[
           styles.row1,
-          enterStyles.enterMedia,
+          embedded ? "" : enterStyles.enterMedia,
           cluster4Only ? styles.row1Cluster4Only : "",
         ]
           .filter(Boolean)
@@ -1360,7 +1403,11 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
                 ref={mobileGridRef}
                 className={[
                   styles.cluster4MobileGrid,
-                  cluster4MobilePanBoot ? styles.cluster4MobileGridPanBoot : "",
+                  cluster4MobilePanBoot
+                    ? openingPan
+                      ? styles.cluster4MobileGridPanBoot
+                      : styles.cluster4MobileGridNoPan
+                    : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -1497,7 +1544,11 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
               ref={desktopBentoInnerRef}
               className={[
                 styles.cluster4DesktopGridInner,
-                cluster4DesktopPanBoot ? styles.cluster4DesktopGridInnerPanBoot : "",
+                cluster4DesktopPanBoot
+                  ? openingPan
+                    ? styles.cluster4DesktopGridInnerPanBoot
+                    : styles.cluster4DesktopGridInnerNoPan
+                  : "",
               ]
                 .filter(Boolean)
                 .join(" ")}

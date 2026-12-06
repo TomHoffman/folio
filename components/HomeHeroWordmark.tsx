@@ -1,3 +1,5 @@
+import { HomeHeroBallToggle } from "./HomeHeroBallToggle";
+import { HomeHeroCursor } from "./HomeHeroCursor";
 import styles from "./HomeHeroWordmark.module.css";
 
 const ASSET_DIR = "/images/home/hero-wordmark";
@@ -21,11 +23,8 @@ export function HomeHeroWordmark() {
         the brand, interfaces and design systems to help them grow.
       </p>
 
-      {/* No action yet: the design doesn't say what this opens. */}
-      <button type="button" className={styles.more} aria-label="More">
-        {/* eslint-disable-next-line @next/next/no-img-element -- static SVG asset from public */}
-        <img src={`${ASSET_DIR}/plus.svg`} alt="" width={24} height={24} className={styles.icon} />
-      </button>
+      <HomeHeroBallToggle />
+      <HomeHeroCursor />
 
       <h1 className={styles.wordmark}>
         <span className="sr-only">Tom Hoffman</span>
@@ -34,6 +33,8 @@ export function HomeHeroWordmark() {
             // eslint-disable-next-line @next/next/no-img-element -- static SVG asset from public
             <img
               key={letter.key}
+              // The hero ball bounces off this outline.
+              data-ball-letter={letter.key.charAt(0)}
               src={`${ASSET_DIR}/${letter.src}`}
               alt=""
               width={letter.width}

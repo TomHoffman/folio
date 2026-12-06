@@ -4,12 +4,21 @@ import { usePathname } from "next/navigation";
 import { useState, type CSSProperties } from "react";
 import { CellSettingsPanel } from "./CellSettingsPanel";
 import { DEFAULT_CELL_SETTINGS } from "./cellSettings";
+import { HomepageHero } from "./HomepageHero";
 import { OrganicCardCells } from "./OrganicCardCells";
 import enterStyles from "./ProjectPageEnter.module.css";
 import styles from "./HomeFeaturePanel.module.css";
 import { scrollRevealTriggerInView, useScrollRevealElement } from "./useScrollReveal";
 
-/** Temporary tuning controls under the panel. Set to false to hide them. */
+type CardLayout = "empty" | "uniform" | "organic";
+
+/**
+ * What is on screen: the empty panel (Figma "Website 2026" frame `6863:125166`), or one of the
+ * card experiments, the uniform card grid or the organic cells.
+ */
+const CARD_LAYOUT = "empty" as CardLayout;
+
+/** Temporary tuning controls under the organic cells. Set to false to hide them. */
 const SHOW_CELL_SETTINGS = true;
 
 /** Panel under the home hero, from Figma "Website 2026" frame `6877:45896`. Holds card experiments. */
@@ -21,21 +30,30 @@ export function HomeFeaturePanel() {
     layoutResetKey: pathname,
   });
 
+  const revealClass = isVisible ? enterStyles.enterMedia : enterStyles.revealPending;
+  // Same timing as the Clients grid and the first Featured projects card.
+  const revealStyle = { "--enter-delay": "0.16s" } as CSSProperties;
+
   return (
     // The wrapper is observed and stays put; only the panel inside it moves.
-    <div ref={ref} className={styles.wrap}>
-      <div
-        className={`${styles.panel} ${isVisible ? enterStyles.enterMedia : enterStyles.revealPending}`}
-        // Same timing as the Clients grid and the first Featured projects card.
-        style={{ "--enter-delay": "0.16s" } as CSSProperties}
-      >
-        <div className={styles.cell}>
-          <OrganicCardCells settings={settings} />
+    <div ref={ref} className={styles.wrap} data-ball-ledge>
+      {CARD_LAYOUT === "uniform" ? (
+        // The grid draws its own frame.
+        <div className={revealClass} style={revealStyle}>
+          <HomepageHero variant="cluster4Only" embedded />
         </div>
-      </div>
-      {SHOW_CELL_SETTINGS ? (
-        <CellSettingsPanel settings={settings} onChange={setSettings} />
-      ) : null}
+      ) : (
+        <>
+          <div className={`${styles.panel} ${revealClass}`} style={revealStyle}>
+            <div className={styles.cell}>
+              {CARD_LAYOUT === "organic" ? <OrganicCardCells settings={settings} /> : null}
+            </div>
+          </div>
+          {CARD_LAYOUT === "organic" && SHOW_CELL_SETTINGS ? (
+            <CellSettingsPanel settings={settings} onChange={setSettings} />
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

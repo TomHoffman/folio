@@ -182,6 +182,11 @@ body:has(main[data-page="projects"]) [data-header-nav-row] {
   padding-bottom: 0;
 }
 
+/* Home: room below the footer, where fallen hero balls come to rest. */
+body:has(main[data-page="home"]) {
+  padding-bottom: 4em;
+}
+
 img,
 video {
   display: block;

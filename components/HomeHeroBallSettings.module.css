@@ -1,0 +1,119 @@
+/* Fixed to the corner of the screen, so it never changes the page layout the balls land on. */
+.root {
+  --settings-bg: #e2dfd9;
+  --settings-text: #2b3b42;
+
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  color: var(--settings-text);
+  font-size: 14px;
+}
+
+:global(html.dark) .root {
+  --settings-bg: #172e37;
+  --settings-text: #7ea6b7;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 280px;
+  max-width: 100%;
+  max-height: calc(100dvh - 96px);
+  padding: 20px;
+  overflow-y: auto;
+  border-radius: 24px;
+  background-color: var(--settings-bg);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.25);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: 12px;
+  padding: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.control {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+}
+
+.colour {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.colour input[type="color"] {
+  width: 40px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.colour input[type="color"]:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.colour input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+}
+
+.value {
+  font-variant-numeric: tabular-nums;
+}
+
+.range {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--settings-text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.button,
+.tab {
+  padding: 6px 14px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab {
+  background-color: var(--settings-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+}
