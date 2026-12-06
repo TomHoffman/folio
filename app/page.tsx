@@ -1,5 +1,6 @@
-import { HomepageHero } from "@/components/HomepageHero";
+import { HomeFeaturePanel } from "@/components/HomeFeaturePanel";
 import { HomeFeaturedGrids } from "@/components/HomeFeaturedGrids";
+import { HomeHeroWordmark } from "@/components/HomeHeroWordmark";
 import { LogoGrid } from "@/components/LogoGrid";
 import { visibleProjectsForHomeFeatured } from "@/data/projects";
 import mainStyles from "./main.module.css";
@@ -14,10 +15,12 @@ export default function HomePage() {
       className={`${mainStyles.main} ${mainStyles.mainHome}`}
       key="route-home"
     >
-      <HomepageHero />
+      <HomeHeroWordmark />
+      <HomeFeaturePanel />
       <LogoGrid
         title="Clients"
         indicatorColor="secondary"
+        revealOnScroll
         className={mainStyles.homeLogoGridBeforeProjects}
       />
       <HomeFeaturedGrids projects={homeFeaturedProjects} />

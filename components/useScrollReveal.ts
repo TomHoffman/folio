@@ -13,6 +13,13 @@ export type UseScrollRevealOptions = {
    * client navigations back to `/` so already-in-view sections still mark visible).
    */
   layoutResetKey?: string;
+  /** Re-run the in-viewport fallback when the element or window resizes (e.g. hero height settling). */
+  recheckOnResize?: boolean;
+  /**
+   * Stop the fallback from revealing elements that are still just below the viewport, so the
+   * entrance only plays once the user has scrolled to them.
+   */
+  strictViewportFallback?: boolean;
 };
 
 /**
@@ -28,17 +35,36 @@ export const scrollRevealTriggerEarlier: Pick<
   rootMargin: "0px 0px 5% 0px",
 };
 
+/** Sections just below a full-viewport hero (e.g. home-alt Clients). */
+export const scrollRevealTriggerNearFold: Pick<
+  UseScrollRevealOptions,
+  "threshold" | "rootMargin"
+> = {
+  threshold: 0,
+  rootMargin: "0px 0px 25% 0px",
+};
+
+/** Waits until the section is really on screen (home feature panel and Clients). */
+export const scrollRevealTriggerInView: Pick<
+  UseScrollRevealOptions,
+  "threshold" | "rootMargin" | "strictViewportFallback"
+> = {
+  threshold: 0.08,
+  rootMargin: "0px 0px -1px 0px",
+  strictViewportFallback: true,
+};
+
 /**
  * Fallback when `IntersectionObserver` does not emit an initial callback (common after
  * soft navigations / scroll restoration) even though the node already occupies the viewport.
  */
-function rectLikelyIntersectsViewport(el: HTMLElement): boolean {
+function rectLikelyIntersectsViewport(el: HTMLElement, strict: boolean): boolean {
   const r = el.getBoundingClientRect();
   if (r.width <= 0 || r.height <= 0) return false;
   const vv = window.visualViewport;
   const vh = vv?.height ?? window.innerHeight;
   const vw = vv?.width ?? window.innerWidth;
-  const margin = Math.min(160, vh * 0.15);
+  const margin = strict ? 0 : Math.min(160, vh * 0.15);
   return r.bottom > -margin && r.top < vh + margin && r.right > 0 && r.left < vw;
 }
 
@@ -48,6 +74,8 @@ export function useScrollReveal({
   threshold = 0.18,
   rootMargin = "0px 0px -10% 0px",
   layoutResetKey,
+  recheckOnResize = false,
+  strictViewportFallback = false,
 }: UseScrollRevealOptions = {}) {
   const ref = useRef<HTMLElement | null>(null);
   const [isVisible, setIsVisible] = useState(!enabled);
@@ -118,7 +146,7 @@ export function useScrollReveal({
       if (finished) return;
       pumpTakeRecords();
       if (finished) return;
-      if (rectLikelyIntersectsViewport(node)) {
+      if (rectLikelyIntersectsViewport(node, strictViewportFallback)) {
         markVisible();
       }
     };
@@ -134,12 +162,38 @@ export function useScrollReveal({
       });
     });
 
+    const latePumpId = window.setTimeout(() => {
+      if (cancelled) return;
+      pumpAll();
+    }, 900);
+
+    let resizeObserver: ResizeObserver | undefined;
+    const onResize = () => pumpAll();
+    if (recheckOnResize) {
+      resizeObserver = new ResizeObserver(onResize);
+      resizeObserver.observe(node);
+      window.addEventListener("resize", onResize);
+    }
+
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      window.clearTimeout(latePumpId);
+      resizeObserver?.disconnect();
+      if (recheckOnResize) {
+        window.removeEventListener("resize", onResize);
+      }
       observer.disconnect();
     };
-  }, [enabled, once, threshold, rootMargin, layoutResetKey]);
+  }, [
+    enabled,
+    once,
+    threshold,
+    rootMargin,
+    layoutResetKey,
+    recheckOnResize,
+    strictViewportFallback,
+  ]);
 
   return { ref, isVisible };
 }

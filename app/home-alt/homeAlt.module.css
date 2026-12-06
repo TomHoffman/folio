@@ -4,11 +4,14 @@
    * subtracts the availability header band.
    */
   --home-alt-header-padding-top: 1.5rem;
+  --home-alt-header-padding-bottom: 0.5em;
   --home-alt-header-content: 3rem;
   --home-alt-row1-margin-top: 1em;
   --home-alt-header-block: calc(
-    var(--home-alt-header-padding-top) + var(--home-alt-header-content)
+    var(--home-alt-header-padding-top) +
+      var(--home-alt-header-content) + var(--home-alt-header-padding-bottom)
   );
+  --home-alt-section-gap: 4em;
 
   display: flex;
   flex: 1;
@@ -16,11 +19,50 @@
   min-height: 100dvh;
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 0 52px;
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--home-alt-section-gap);
+  min-width: 0;
+  width: 100%;
+}
+
+/* Hero → Clients → Featured: one gap only (no stacked section margins). */
+.sections > section:first-child {
+  padding-bottom: 0;
+}
+
+.sections > section:nth-child(2) {
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+}
+
+@media (max-width: 1023px) {
+  .sections > section:nth-child(2) {
+    padding: 0;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+@media (min-width: 1024px) {
+  .sections > section:nth-child(2) {
+    margin-bottom: 0;
+    padding-top: 0;
+  }
+}
+
+.sections :global(.project-grid-title) {
+  margin-top: 0;
 }
 
 @media (min-width: 1024px) {
   .root {
     --home-alt-header-padding-top: 2.5rem;
+    --home-alt-section-gap: 6em;
   }
 }

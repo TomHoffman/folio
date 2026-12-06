@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type MutableRefObject }
 import { ProjectGrid } from "@/components/ProjectGrid";
 import projectGridStyles from "@/components/ProjectGrid.module.css";
 import type { Project } from "@/data/projects";
+import { isHomeHeroPath } from "@/lib/routes";
 import {
   scrollRevealTriggerEarlier,
   useScrollRevealElement,
@@ -78,7 +79,7 @@ export function HomeFeaturedGrids({
   }, [measure, projects]);
 
   useLayoutEffect(() => {
-    if (pathname !== "/") return;
+    if (!isHomeHeroPath(pathname)) return;
     const id = requestAnimationFrame(() => {
       measure();
     });

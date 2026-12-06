@@ -15,7 +15,8 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <HeaderMinimal />
+      {/* Home is being reworked: no header for now (restore by removing this check). */}
+      {pathname === "/" ? null : <HeaderMinimal />}
       <NavigationScrollReset>{children}</NavigationScrollReset>
       <Footer />
     </>

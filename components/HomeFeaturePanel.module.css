@@ -1,0 +1,47 @@
+/* Desktop frame: 1824 x 958, 48px side gutter, 8px inset, 24px / 14px radii. */
+/*
+ * The gap to the Clients title matches Clients → Featured projects: that section's margin
+ * (4em, 6em from 1024px) plus the 2em top margin of the Featured title, less the 1em top
+ * padding Clients already has.
+ */
+.wrap {
+  flex-shrink: 0;
+  margin: 0 var(--page-gutter-x) calc(3em + 2 * var(--section-heading-font-size));
+}
+
+@media (min-width: 1024px) {
+  .wrap {
+    margin-bottom: calc(5em + 2 * var(--section-heading-font-size));
+  }
+}
+
+.panel {
+  --feature-panel-bg: #e2dfd9;
+  --feature-panel-cell-bg: #f9f6ed;
+
+  box-sizing: border-box;
+  display: flex;
+  padding: 8px;
+  aspect-ratio: 4 / 5;
+  border-radius: 24px;
+  background-color: var(--feature-panel-bg);
+}
+
+:global(html.dark) .panel {
+  --feature-panel-bg: #172e37;
+  --feature-panel-cell-bg: #0b222c;
+}
+
+.cell {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 14px;
+  background-color: var(--feature-panel-cell-bg);
+}
+
+@media (min-width: 768px) {
+  .panel {
+    aspect-ratio: 1824 / 958;
+  }
+}

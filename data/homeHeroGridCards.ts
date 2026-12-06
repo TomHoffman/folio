@@ -100,9 +100,6 @@ const HERO_GRID_ACCENT_CYCLE: HomeHeroGridAccentDot[] = [
   "rose",
 ];
 
-/** `/home-alt` always opens on this card (see `buildHomeAltCardOrder`). */
-export const HOME_ALT_START_CARD_ID = "card-1";
-
 /** Shared desktop bento corner tile — all four outer corners use this card. */
 export const HOME_HERO_GRID_CORNER_CARD_ID = "grid-corner";
 
@@ -120,7 +117,7 @@ export const homeHeroGridCards: HomeHeroGridCard[] = Array.from(
     const n = index + 1;
     return {
       id: `card-${n}`,
-      label: n === 1 ? "Hello," : `Card ${n}`,
+      label: `Card ${n}`,
       desktopSpan: "both",
       accentDot: HERO_GRID_ACCENT_CYCLE[index % HERO_GRID_ACCENT_CYCLE.length],
       theme: "default",
@@ -189,40 +186,6 @@ export function isHomeHeroGridCardEligibleForDesktopBentoSlot(
   const span = getHomeHeroGridDesktopSpan(card);
   if (colSpan === 2) return span === "wide" || span === "both";
   return span === "standard" || span === "both";
-}
-
-/** Fixed card order so `mobileCenterFlatIdx` shows `HOME_ALT_START_CARD_ID`. */
-export function buildHomeAltCardOrder(mobileCenterFlatIdx: number): string[] {
-  const ids = [...HOME_HERO_GRID_CARD_IDS];
-  const targetIdx = mobileCenterFlatIdx % ids.length;
-  const startIdx = ids.indexOf(HOME_ALT_START_CARD_ID);
-  if (startIdx < 0) return ids;
-  const rotateBy = (startIdx - targetIdx + ids.length) % ids.length;
-  return [...ids.slice(rotateBy), ...ids.slice(0, rotateBy)];
-}
-
-export function pickHomeAltDesktopStartSlot(
-  orderedCardIds: readonly string[],
-  rowSpans: ReadonlyArray<ReadonlyArray<1 | 2>>,
-  prefer: { row: number; card: number },
-): { row: number; card: number } {
-  let best = prefer;
-  let bestDist = Number.POSITIVE_INFINITY;
-
-  rowSpans.forEach((spans, row) => {
-    spans.forEach((colSpan, card) => {
-      const flatIdx = row * spans.length + card;
-      const id = getDesktopBentoCardIdForSlot(flatIdx, colSpan, orderedCardIds);
-      if (id !== HOME_ALT_START_CARD_ID) return;
-      const dist = Math.abs(row - prefer.row) + Math.abs(card - prefer.card);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = { row, card };
-      }
-    });
-  });
-
-  return best;
 }
 
 export function getDesktopBentoCardIdForSlot(

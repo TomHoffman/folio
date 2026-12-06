@@ -21,12 +21,10 @@ import {
 import enterStyles from "@/components/ProjectPageEnter.module.css";
 import projectGridStyles from "@/components/ProjectGrid.module.css";
 import {
-  buildHomeAltCardOrder,
   getDesktopBentoSlotCard,
   getHomeHeroGridAccentDotColor,
   getHomeHeroGridCardById,
   HOME_HERO_GRID_CARD_IDS,
-  pickHomeAltDesktopStartSlot,
 } from "@/data/homeHeroGridCards";
 import type { HomeHeroGridCard } from "@/data/homeHeroGridCards";
 import styles from "./HomepageHero.module.css";
@@ -78,11 +76,6 @@ const INFINITE_MOBILE_CENTER = {
   row: Math.floor(MOBILE_GRID_ROWS / 2),
   col: Math.floor(MOBILE_GRID_COLS / 2),
 };
-const INFINITE_DESKTOP_CENTER = {
-  row: Math.floor(DESKTOP_BENTO_ROW_SPANS.length / 2),
-  card: Math.floor((DESKTOP_BENTO_ROW_SPANS[0]?.length ?? 14) / 2),
-};
-
 /** Extra pan at full desktop only (≥1440px) — stacks offset + nudge; negative = further left. */
 const DESKTOP_BENTO_PAN_OFFSET_X = -40;
 const DESKTOP_BENTO_PAN_NUDGE_X = -100;
@@ -280,22 +273,25 @@ function mobileNeighborHintDelayIndex(
   return null;
 }
 
-function clockwiseAdjacentPulseDelayIndex(
+/** Stagger index for one-time inactive panel pulse; `null` on the active cell. */
+function inactivePanelPulseDelayIndex(
   from: { row: number; col: number },
   to: { row: number; col: number },
 ): number | null {
+  if (from.row === to.row && from.col === to.col) return null;
   const dr = to.row - from.row;
   const dc = to.col - from.col;
-  if (dr === 0 && dc === 1) return 0; // right
-  if (dr === 1 && dc === 1) return 1; // bottom-right
-  if (dr === 1 && dc === 0) return 2; // bottom
-  if (dr === 1 && dc === -1) return 3; // bottom-left
-  if (dr === 0 && dc === -1) return 4; // left
-  if (dr === -1 && dc === -1) return 5; // top-left
-  if (dr === -1 && dc === 0) return 6; // top
-  if (dr === -1 && dc === 1) return 7; // top-right
-  return null;
+  const ring = Math.max(Math.abs(dr), Math.abs(dc));
+  const sector = (Math.round(Math.atan2(dr, dc) / (Math.PI / 4)) + 8) % 8;
+  return (ring - 1) * 8 + sector;
 }
+
+const CLUSTER4_PULSE_ANIM_MS = 1600;
+const CLUSTER4_PULSE_STAGGER_MS = 80;
+/** Longest ring on desktop bento (~6) × 8 sectors + animation tail. */
+const CLUSTER4_PULSE_ONLOAD_MS =
+  6 * 8 * CLUSTER4_PULSE_STAGGER_MS + CLUSTER4_PULSE_ANIM_MS + 200;
+
 
 function Cluster4DesktopActivePanel({
   card,
@@ -516,25 +512,13 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
   }, []);
 
   useEffect(() => {
-    if (infiniteGrid) {
-      const mobileCenterFlatIdx =
-        INFINITE_MOBILE_CENTER.row * MOBILE_GRID_COLS + INFINITE_MOBILE_CENTER.col;
-      const homeAltOrder = buildHomeAltCardOrder(mobileCenterFlatIdx);
-      setMobileCarouselCards(homeAltOrder);
-      setMobileGridActive({ ...INFINITE_MOBILE_CENTER });
-      setDesktopBentoActive(
-        pickHomeAltDesktopStartSlot(
-          homeAltOrder,
-          DESKTOP_BENTO_ROW_SPANS,
-          INFINITE_DESKTOP_CENTER,
-        ),
-      );
-      return;
-    }
-
     setMobileCarouselCards(shuffleArray(HOME_HERO_GRID_CARD_IDS));
 
-    setMobileGridActive({ row: 0, col: 0 });
+    if (infiniteGrid) {
+      setMobileGridActive({ ...INFINITE_MOBILE_CENTER });
+    } else {
+      setMobileGridActive({ row: 0, col: 0 });
+    }
 
     const slot = pickInitialDesktopBentoSlot(DESKTOP_BENTO_ROW_SPANS);
     if (slot) {
@@ -599,8 +583,10 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
 
   useEffect(() => {
     if (!showOneTimePanelPulse) return;
-    /* cluster4-inactive-pulse-onload 1.6s + stagger (--cluster4-pulse-delay up to ~0.64s). */
-    const id = window.setTimeout(() => setShowOneTimePanelPulse(false), 2300);
+    const id = window.setTimeout(
+      () => setShowOneTimePanelPulse(false),
+      CLUSTER4_PULSE_ONLOAD_MS,
+    );
     return () => window.clearTimeout(id);
   }, [showOneTimePanelPulse]);
 
@@ -1393,7 +1379,6 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
                     row === mobileGridActive.row && col === mobileGridActive.col;
                   const dRow = Math.abs(row - mobileGridActive.row);
                   const dCol = Math.abs(col - mobileGridActive.col);
-                  const isBlueTheme = isActive && card.theme === "blue";
                   const isNeighbor = Math.max(dRow, dCol) === 1;
                   const neighborHint = mobileNeighborHintPlacement(mobileGridActive, {
                     row,
@@ -1407,12 +1392,15 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
                     neighborHintDelayIndex != null
                       ? `${neighborHintDelayIndex * 0.22}s`
                       : undefined;
-                  const pulseDelayIndex = clockwiseAdjacentPulseDelayIndex(
+                  const pulseDelayIndex = inactivePanelPulseDelayIndex(
                     mobileGridActive,
                     { row, col },
                   );
                   const pulseDelay =
-                    pulseDelayIndex != null ? `${pulseDelayIndex * 0.08}s` : undefined;
+                    pulseDelayIndex != null
+                      ? `${pulseDelayIndex * (CLUSTER4_PULSE_STAGGER_MS / 1000)}s`
+                      : undefined;
+                  const isBlueTheme = isActive && card.theme === "blue";
                   return (
                     <button
                       key={`mobile-grid-card-${idx}`}
@@ -1535,7 +1523,7 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
                   const isActive =
                     rowIdx === desktopBentoActive.row &&
                     cardIdx === desktopBentoActive.card;
-                  const pulseDelayIndex = clockwiseAdjacentPulseDelayIndex(
+                  const pulseDelayIndex = inactivePanelPulseDelayIndex(
                     { row: desktopBentoActive.row, col: desktopBentoActive.card },
                     { row: rowIdx, col: cardIdx },
                   );
@@ -1555,7 +1543,9 @@ export function HomepageHero({ variant = "full" }: HomepageHeroProps) {
                   const cardStyle = {
                     gridColumn: `span ${isWide ? 2 : 1}`,
                     ...(pulseDelayIndex != null
-                      ? { "--cluster4-pulse-delay": `${pulseDelayIndex * 0.08}s` }
+                      ? {
+                          "--cluster4-pulse-delay": `${pulseDelayIndex * (CLUSTER4_PULSE_STAGGER_MS / 1000)}s`,
+                        }
                       : {}),
                   } as CSSProperties;
 

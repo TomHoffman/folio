@@ -2,7 +2,6 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { HeaderMasthead } from "./HeaderMasthead";
 import { HeaderProjectNav } from "./HeaderProjectNav";
 import { HeaderNav } from "./HeaderNav";
 import { isHomeHeroPath } from "@/lib/routes";
@@ -103,7 +102,6 @@ export function HeaderMinimal() {
       data-dir={workProjectTemplate ? scrollDir : "up"}
       data-work-template={workProjectTemplate ? "project" : undefined}
     >
-      <HeaderMasthead />
       {headerContent}
     </header>
   );

@@ -1,0 +1,112 @@
+/*
+ * Desktop frame is 1920 x 1023: intro 105px from the top, wordmark 51px from the bottom,
+ * 84px / 77px at its sides. Vertical values scale with viewport height, horizontal with width.
+ */
+.hero {
+  --hero-button-bg: #efece4;
+  --hero-button-border: #e2dfd9;
+  /* The Figma SVGs are white; darken them for the light theme. */
+  --hero-art-filter: brightness(0) saturate(100%);
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: clamp(3rem, 10.26vh, 8rem) 0 clamp(1.5rem, 4.95vh, 4rem);
+}
+
+:global(html.dark) .hero {
+  --hero-button-bg: #0a252f;
+  --hero-button-border: #0e2f3c;
+  --hero-art-filter: none;
+}
+
+.intro {
+  box-sizing: content-box;
+  max-width: 634px;
+  margin: 0;
+  padding: 0 1.5rem;
+  color: var(--color-text-primary);
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.more {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 44px;
+  margin-top: 20px;
+  padding: 10px;
+  border: 1px solid var(--hero-button-border);
+  border-radius: 128px;
+  background-color: var(--hero-button-bg);
+  cursor: pointer;
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--color-masthead-dim);
+  outline-offset: 4px;
+}
+
+.icon,
+.letter {
+  filter: var(--hero-art-filter);
+}
+
+.wordmark {
+  box-sizing: border-box;
+  width: 100%;
+  margin: auto 0 0;
+  padding: 3rem 4.02% 0 4.38%;
+  line-height: 0;
+}
+
+.letters {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1758.662 / 383.776;
+}
+
+/* Percentages of the 1758.662 x 383.776 wordmark box. */
+.letter {
+  position: absolute;
+  top: 1.117%;
+  height: 97.766%;
+  max-width: none;
+}
+
+.letterA {
+  left: 0;
+  width: 21.09%;
+}
+
+.letterH {
+  left: 22.779%;
+  width: 18.591%;
+}
+
+.letterO {
+  top: 0;
+  left: 43.518%;
+  width: 22.157%;
+  height: 100%;
+}
+
+.letterF1 {
+  left: 67.812%;
+  width: 15.178%;
+}
+
+.letterF2 {
+  left: 84.822%;
+  width: 15.178%;
+}

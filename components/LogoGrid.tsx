@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   defaultLogoGridItems,
   type LogoGridItem,
@@ -13,7 +14,8 @@ import enterStyles from "./ProjectPageEnter.module.css";
 import sectionHeadingStyles from "./SectionHeading.module.css";
 import styles from "./LogoGrid.module.css";
 import {
-  scrollRevealTriggerEarlier,
+  scrollRevealTriggerInView,
+  scrollRevealTriggerNearFold,
   useScrollRevealElement,
 } from "./useScrollReveal";
 
@@ -150,6 +152,11 @@ export type LogoGridProps = {
   showTitle?: boolean;
   /** Dot before the title; token from `globals.css` (`orange`, `yellow`, …). Default `orange`. */
   indicatorColor?: SectionHeadingIndicatorColor;
+  /**
+   * Hold the entrance until the section is scrolled into view, with the same timings as the home
+   * Featured projects block. Default `false` (reveals as soon as the section is near the fold).
+   */
+  revealOnScroll?: boolean;
 };
 
 export function LogoGrid({
@@ -158,8 +165,10 @@ export function LogoGrid({
   title,
   showTitle = true,
   indicatorColor = "orange",
+  revealOnScroll = false,
 }: LogoGridProps) {
   const items = itemsProp ?? defaultLogoGridItems;
+  const pathname = usePathname();
 
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -181,7 +190,9 @@ export function LogoGrid({
   const { ref: revealRef, isVisible: isLogoGridRevealed } =
     useScrollRevealElement<HTMLElement>({
       enabled: true,
-      ...scrollRevealTriggerEarlier,
+      ...(revealOnScroll ? scrollRevealTriggerInView : scrollRevealTriggerNearFold),
+      layoutResetKey: pathname,
+      recheckOnResize: true,
     });
 
   useEffect(() => {
@@ -204,8 +215,12 @@ export function LogoGrid({
   const gridEnterClass = [
     styles.revealSegment,
     !isLogoGridRevealed ? enterStyles.revealPending : "",
-    isLogoGridRevealed ? enterStyles.fadeInUp : "",
-    isLogoGridRevealed ? enterStyles.offset2 : "",
+    isLogoGridRevealed
+      ? revealOnScroll
+        ? enterStyles.enterMedia
+        : enterStyles.fadeInUp
+      : "",
+    isLogoGridRevealed && !revealOnScroll ? enterStyles.offset2 : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -237,7 +252,14 @@ export function LogoGrid({
        * Tickertape vs static grid is CSS-only (`.staticGridRoot` / `.tickerRoot`).
        * Breakpoint 1024px: iPad portrait & phones get ticker; iPad landscape+ get static grid.
        */}
-      <div className={gridEnterClass}>
+      <div
+        className={gridEnterClass}
+        style={
+          revealOnScroll
+            ? ({ "--enter-delay": "0.16s" } as CSSProperties)
+            : undefined
+        }
+      >
         <div className={styles.staticGridRoot}>
           <div className={styles.gridWrap}>
             <DesktopGrid items={desktopItems} />

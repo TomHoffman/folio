@@ -1,0 +1,105 @@
+/* Colours come from the Clients grid (light) and the earlier hero card grid (dark). */
+.stage {
+  --cells-fill: #e2dfd9;
+  --cells-fill-active: #d8d4cc;
+  --cells-fill-open: #d5d1c8;
+  --cells-text: #2b3b42;
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+:global(html.dark) .stage {
+  --cells-fill: #172e37;
+  --cells-fill-active: #244350;
+  --cells-fill-open: #2b4450;
+  --cells-text: #7ea6b7;
+}
+
+.svg {
+  display: block;
+}
+
+.cell {
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.shape {
+  fill: color-mix(in srgb, var(--cells-fill), var(--cells-text) var(--cells-contrast, 0%));
+  transition:
+    fill 0.25s ease-in-out,
+    stroke 0.25s ease-in-out;
+  stroke: transparent;
+  stroke-width: 2;
+}
+
+.cell[data-active] .shape {
+  fill: color-mix(in srgb, var(--cells-fill-active), var(--cells-text) var(--cells-contrast, 0%));
+}
+
+.cell[data-open] .shape {
+  fill: var(--cells-fill-open);
+}
+
+.cell:focus-visible .shape {
+  stroke: var(--color-masthead-dim);
+}
+
+/* The card's content animates in once the card has its shape, and leaves quickly. */
+.image {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-in-out;
+}
+
+.image image {
+  transform: scale(1.08);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.15s ease-in-out;
+}
+
+.label {
+  fill: var(--cells-text);
+  font-size: 14px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.labelContent {
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 0.15s ease-in-out,
+    transform 0.15s ease-in-out;
+}
+
+.cell[data-ready] .image {
+  opacity: 1;
+  transition-duration: 0.5s;
+}
+
+.cell[data-ready] .image image {
+  transform: scale(1);
+  transition: transform 0.8s cubic-bezier(0.22, 1, 0.32, 1);
+}
+
+.cell[data-ready] .labelContent {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.45s ease-out 0.2s,
+    transform 0.6s cubic-bezier(0.22, 1, 0.32, 1) 0.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shape,
+  .image,
+  .image image,
+  .labelContent {
+    transition: none !important;
+  }
+}

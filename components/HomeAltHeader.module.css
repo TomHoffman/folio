@@ -6,7 +6,8 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: flex-start;
-  padding: var(--home-alt-header-padding-top, 1.5rem) var(--page-gutter-x) 0;
+  padding: var(--home-alt-header-padding-top, 1.5rem) var(--page-gutter-x)
+    var(--home-alt-header-padding-bottom, 0.5em);
 }
 
 .availability {
