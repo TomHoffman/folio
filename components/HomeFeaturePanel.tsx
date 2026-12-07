@@ -55,6 +55,10 @@ export function HomeFeaturePanel({
           {/* No entrance animation: the panel stays where it is as the page loads. */}
           <div className={styles.panel}>
             <div className={styles.cell}>
+              {/* Empty dots the hero balls hop into. Placed and shown by the ball layer. */}
+              {CARD_LAYOUT === "empty" ? (
+                <div className={styles.ballGrid} data-ball-grid aria-hidden />
+              ) : null}
               {CARD_LAYOUT === "organic" ? <OrganicCardCells settings={settings} /> : null}
             </div>
           </div>

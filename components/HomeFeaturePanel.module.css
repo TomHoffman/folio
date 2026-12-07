@@ -28,6 +28,7 @@
 .panel {
   --feature-panel-bg: #e2dfd9;
   --feature-panel-cell-bg: #f9f6ed;
+  --ball-grid-dot: var(--feature-panel-bg);
 
   box-sizing: border-box;
   display: flex;
@@ -41,6 +42,7 @@
 :global(html.dark) .panel {
   --feature-panel-bg: #172e37;
   --feature-panel-cell-bg: #0b222c;
+  --ball-grid-dot: #071b23;
 }
 
 .cell {
@@ -49,4 +51,22 @@
   min-width: 0;
   border-radius: 14px;
   background-color: var(--feature-panel-cell-bg);
+}
+
+/*
+ * The grid of dots the hero balls hop into (Figma "Website 2027" `6932:60339`): 13px dots every
+ * 23px, darker than the container (the frame colour in light mode). The ball layer sizes it,
+ * up to 25 x 25 dots, centres it, and shows it only when the container fills as a grid.
+ */
+.ballGrid {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+  background-image: radial-gradient(circle, var(--ball-grid-dot) 6.5px, transparent 7px);
+  background-size: 23px 23px;
+  background-position: -5px -5px;
+}
+
+.ballGrid[data-on] {
+  display: block;
 }

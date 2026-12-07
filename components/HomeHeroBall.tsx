@@ -43,6 +43,63 @@ const LAUNCH_ROOM = 120;
  * seconds of physics to settle them.
  */
 const CONTAINER_BALLS = 0;
+
+/**
+ * What balls do once the container opens (Figma "Website 2027" `6932:60339` for the grid):
+ * - "compose": they all fall in. Ones over the grid drop down their column onto the bottom row,
+ *   like Connect 4. Once they have landed, the lit dots rearrange themselves, one by one, into
+ *   the block in the middle (`GRID_CENTRE`): those outside it switch off, those in its columns
+ *   move up into it, and any it still lacks switch on. A first go at animating with the grid.
+ * - "catch": they fall in and bounce about as usual, but one that passes close to a dot still to
+ *   fill drops into place there.
+ * - "columns": only the width of the grid in its middle is open. A ball that drops in falls
+ *   straight down the column under it onto the dots already there, like Connect 4.
+ * - "grid": the whole top is open. Balls bounce about inside until they come to rest, then hop
+ *   into the grid, filling it from the bottom row up.
+ * - "pile": they pile up on its floor.
+ * Which slot each ball takes is the place to start for drawing pictures with it.
+ */
+const CONTAINER_FILL = "compose" as "compose" | "catch" | "columns" | "grid" | "pile";
+/** In "compose", how long after the last ball lands the dots start to rearrange, ms. */
+const COMPOSE_AFTER_MS = 1200;
+/** Switching a dot off: how long it takes, and the gap before the next starts, ms. */
+const SWITCH_OFF_MS = 260;
+const SWITCH_OFF_STEP_MS = 70;
+/** Moving a dot up into the block: when the first sets off, how long each takes, and the gap. */
+const MOVE_UP_DELAY_MS = 300;
+const MOVE_UP_MS = 520;
+const MOVE_UP_STEP_MS = 150;
+/** Switching on a dot the block still lacks: how long it takes, and the gap to the next. */
+const SWITCH_ON_MS = 300;
+const SWITCH_ON_STEP_MS = 150;
+/** How close to an empty dot a ball has to pass to be caught by it, px. */
+const CATCH_RADIUS = 11;
+/** How long a caught ball takes to settle onto its dot, ms. */
+const CATCH_MS = 160;
+/** Grid dot size and spacing, px. */
+const GRID_DOT = 13;
+const GRID_PITCH = 23;
+/** Dots across and down, fewer if the container is too small for them. */
+const GRID_SIZE = 25;
+/** How long a ball in the container has to have been at rest before it hops to the grid, s. */
+const HOP_AFTER_REST = 0.15;
+/** How long a ball takes to hop into its slot, ms, and how far it rises above its way, px. */
+const HOP_MS = 420;
+const HOP_RISE = 36;
+/**
+ * Which dots balls fill: "all" of them, or just the block of `GRID_CENTRE` x `GRID_CENTRE` in the
+ * middle. A picture would be another set of dots.
+ */
+const GRID_TARGET = "centre" as "all" | "centre";
+const GRID_CENTRE = 3;
+/**
+ * How long a ball dropping down a column takes to line up with it, s, at least: one steered to a
+ * column further across moves at this speed, px/s.
+ */
+const COLUMN_ALIGN_S = 0.12;
+const COLUMN_ALIGN_SPEED = 900;
+/** How hard a ball lands in its slot, px/s: sets the squash it lands with. */
+const HOP_LANDING = 500;
 const SEED_SECONDS = 6;
 /** Pause between a ball appearing and dropping. */
 const DROP_DELAY_MS = 80;
@@ -143,7 +200,30 @@ type Dropped = {
   /** The outline last drawn (to ease from), and when. */
   outline: { xs: number[]; ys: number[] } | null;
   drawnAt: number;
+  /** Its place in the container grid, row 0 at the bottom: on its way there, or pinned in it. */
+  slot: Slot | null;
+  /**
+   * On its way to its slot: where it set off from, its size and falling speed then, and when,
+   * ms.
+   */
+  hop: { x: number; y: number; radius: number; vy: number; start: number } | null;
+  /** A scripted change to a grid dot: moving, or switching on or off. */
+  tween: Tween | null;
 };
+
+/** A grid dot's place, size and opacity. */
+type DotState = { x: number; y: number; radius: number; opacity: number };
+
+/**
+ * Takes a dot from one state to another, from `start` (ms, on the animation frame clock) for
+ * `ms`. It holds at `from` until then. When it ends the dot is pinned there, or taken away.
+ */
+type Tween = { from: DotState; to: DotState; start: number; ms: number; end: "pin" | "remove" };
+
+type Slot = { row: number; col: number };
+
+/** The container grid, in page frame coordinates: the centre of the bottom-left dot. */
+type Grid = { x: number; y: number; cols: number; rows: number };
 
 /**
  * Balls that drop from the hero's pause/play button, bounce off the wordmark and come to rest where they
@@ -384,13 +464,16 @@ export function HomeHeroBall() {
       item.element.style.clipPath = "";
     };
 
-    const dropping = () => balls.filter((item) => item.moving).map((item) => item.ball);
+    const dropping = () =>
+      balls.filter((item) => item.moving && !item.hop && !item.tween).map((item) => item.ball);
 
     /** Re-reads the page, carrying sleeping balls along if the layout moved under them. */
     const refresh = () => {
       const next = measure();
       if (world) {
-        for (const { ball, frame: where } of balls) {
+        for (const { ball, frame: where, slot } of balls) {
+          // Grid balls are put back in their slots below.
+          if (slot) continue;
           const before = world[where];
           const now = next[where];
           if (now.width !== before.width) {
@@ -421,7 +504,443 @@ export function HomeHeroBall() {
         }
       }
       world = next;
+      grid = measureGrid();
+      placeInGrid();
+      // Once the dots have been rearranged, the container shuts.
+      if (CONTAINER_FILL === "compose" && composed && next.page.ledge) next.page.ledge.open = false;
+      // Only the grid's width of the top opens, while it has dots left to fill. A ball dropping
+      // in over a column with nothing to fill is steered across to the nearest one that has.
+      if (CONTAINER_FILL === "columns" && next.page.ledge && grid) {
+        next.page.ledge.gap = !freeTargets().length
+          ? { left: 0, right: 0 }
+          : {
+              left: grid.x - GRID_PITCH / 2,
+              right: grid.x + (grid.cols - 1) * GRID_PITCH + GRID_PITCH / 2,
+            };
+      }
       return next;
+    };
+
+    /* -----------------------------------------------------------------------
+     * The container grid. Its empty dots are drawn by `[data-ball-grid]` in the container; a ball
+     * that bounces in hops into a free one and stays there as a lit dot.
+     * --------------------------------------------------------------------- */
+
+    const gridElement = root.querySelector<HTMLElement>("[data-ball-grid]");
+    let grid: Grid | null = null;
+    /** The grid element's last placement, to skip writing styles that haven't changed. */
+    let gridPlaced = "";
+
+    /** Fits the grid in the middle of the container, and lines the drawn dots up with it. */
+    const measureGrid = (): Grid | null => {
+      const host = gridElement?.parentElement;
+      if (CONTAINER_FILL === "pile" || !gridElement || !host) return null;
+      const origin = layer.getBoundingClientRect();
+      const box = host.getBoundingClientRect();
+      // At least a gap's margin all round.
+      const margin = GRID_PITCH - GRID_DOT;
+      const count = (size: number) =>
+        Math.max(0, Math.min(GRID_SIZE, Math.floor((size - 2 * margin - GRID_DOT) / GRID_PITCH) + 1));
+      const cols = count(box.width);
+      const rows = count(box.height);
+      const width = cols ? (cols - 1) * GRID_PITCH + GRID_DOT : 0;
+      const height = rows ? (rows - 1) * GRID_PITCH + GRID_DOT : 0;
+      const left = Math.round((box.width - width) / 2);
+      const top = Math.round((box.height - height) / 2);
+      const placed = `${left} ${top} ${width} ${height}`;
+      if (placed !== gridPlaced) {
+        gridPlaced = placed;
+        Object.assign(gridElement.style, {
+          left: `${left}px`,
+          top: `${top}px`,
+          width: `${width}px`,
+          height: `${height}px`,
+        });
+        gridElement.dataset.on = "";
+      }
+      return {
+        x: box.left - origin.left + left + GRID_DOT / 2,
+        y: box.top - origin.top + top + height - GRID_DOT / 2,
+        cols,
+        rows,
+      };
+    };
+
+    const slotPoint = (slot: Slot, on: Grid) => ({
+      x: on.x + slot.col * GRID_PITCH,
+      y: on.y - slot.row * GRID_PITCH,
+    });
+
+    /** Whether balls fill this dot, by `GRID_TARGET`. */
+    const isTarget = (slot: Slot, on: Grid) => {
+      if (GRID_TARGET === "all") return true;
+      const near = (index: number, count: number) =>
+        Math.abs(index - Math.floor(count / 2)) <= Math.floor(GRID_CENTRE / 2);
+      return near(slot.col, on.cols) && near(slot.row, on.rows);
+    };
+
+    /** The dots still to fill, lowest row first. */
+    const freeTargets = (): Slot[] => {
+      if (!grid) return [];
+      const taken = new Set(
+        balls.filter((item) => item.slot).map(({ slot }) => `${slot!.row},${slot!.col}`),
+      );
+      const free: Slot[] = [];
+      for (let row = 0; row < grid.rows; row++) {
+        for (let col = 0; col < grid.cols; col++) {
+          const slot = { row, col };
+          if (!taken.has(`${row},${col}`) && isTarget(slot, grid)) free.push(slot);
+        }
+      }
+      return free;
+    };
+
+    /**
+     * The slot a ball dropped in at `x` falls to: the lowest dot still to fill in the column under
+     * it, or in the nearest column with one if that column is done.
+     */
+    const pickColumnSlot = (x: number): Slot | null => {
+      if (!grid) return null;
+      let best: Slot | null = null;
+      let distance = Infinity;
+      // Lowest row first, so the first free dot found in a column is its lowest.
+      for (const slot of freeTargets()) {
+        const d = Math.abs(grid.x + slot.col * GRID_PITCH - x);
+        if (d < distance) {
+          distance = d;
+          best = slot;
+        }
+      }
+      return best;
+    };
+
+    /** The free slot for a ball at `x`: in the lowest row with room, the column nearest it. */
+    const pickSlot = (x: number): Slot | null => {
+      if (!grid) return null;
+      const free = freeTargets();
+      if (!free.length) return null;
+      const row = free[0].row;
+      let best: Slot | null = null;
+      let distance = Infinity;
+      for (const slot of free) {
+        if (slot.row !== row) break;
+        const d = Math.abs(grid.x + slot.col * GRID_PITCH - x);
+        if (d < distance) {
+          distance = d;
+          best = slot;
+        }
+      }
+      return best;
+    };
+
+    /** Lets go of a ball's slot, and it falls like any other. */
+    const unpin = (item: Dropped) => {
+      item.slot = null;
+      item.hop = null;
+      item.ball.pinned = false;
+      wakeBall(item.ball, []);
+    };
+
+    /** Keeps pinned balls on their dots as the layout changes; any the grid has lost fall. */
+    const placeInGrid = () => {
+      for (const item of balls) {
+        if (!item.slot || item.hop || item.tween) continue;
+        if (!grid || item.slot.row >= grid.rows || item.slot.col >= grid.cols) {
+          unpin(item);
+          continue;
+        }
+        const { x, y } = slotPoint(item.slot, grid);
+        const { ball } = item;
+        ball.x = x;
+        ball.y = y;
+        ball.rest = { x, y, time: 0 };
+        ball.asleep = true;
+      }
+    };
+
+    /** Sets a ball's size, as it shrinks or grows to the size of a dot. */
+    const resize = (item: Dropped, radius: number) => {
+      item.ball.radius = item.ball.baseRadius = radius;
+      if (!item.blob) item.element.style.width = item.element.style.height = `${radius * 2}px`;
+    };
+
+    /**
+     * A ball that has sunk into the container bounces about as usual; once it has come to rest
+     * there, it sets off for a free slot.
+     */
+    const startHops = (time: number) => {
+      if (!grid || CONTAINER_FILL === "catch") return;
+      for (const item of balls) {
+        const { ball } = item;
+        if (item.frame !== "page" || !item.moving || item.slot || !ball.inside) continue;
+        const columns = CONTAINER_FILL === "columns" || CONTAINER_FILL === "compose";
+        // Down a column the moment it drops in; otherwise once it has come to rest.
+        if (!columns && !ball.asleep && ball.rest.time < HOP_AFTER_REST) continue;
+        const slot =
+          CONTAINER_FILL === "compose"
+            ? composed
+              ? null
+              : slotUnder(ball.x, ball.y)
+            : columns
+              ? pickColumnSlot(ball.x)
+              : pickSlot(ball.x);
+        if (!slot) continue;
+        item.slot = slot;
+        item.hop = {
+          x: ball.x,
+          y: ball.y,
+          radius: ball.baseRadius,
+          vy: Math.max(0, ball.vy),
+          start: time,
+        };
+        ball.vx = ball.vy = 0;
+        // Anything resting on it is left to fall.
+        wakeBall(ball, dropping());
+      }
+    };
+
+    /**
+     * A ball in the container passing close to a dot still to fill is caught by it. Checked after
+     * every physics step, as a falling ball moves further than that between frames. `free` is
+     * the dots still to fill; caught ones are taken out.
+     */
+    const catchBalls = (free: Slot[], time: number) => {
+      if (!grid || !free.length) return;
+      for (const item of balls) {
+        const { ball } = item;
+        if (item.frame !== "page" || !item.moving || item.slot || !ball.inside) continue;
+        const index = free.findIndex((slot) => {
+          const { x, y } = slotPoint(slot, grid!);
+          return Math.hypot(ball.x - x, ball.y - y) < CATCH_RADIUS;
+        });
+        if (index < 0) continue;
+        item.slot = free[index];
+        free.splice(index, 1);
+        item.hop = { x: ball.x, y: ball.y, radius: ball.baseRadius, vy: 0, start: time };
+        ball.vx = ball.vy = 0;
+        wakeBall(ball, dropping());
+      }
+    };
+
+    /** Moves balls along their hops; those that arrive are pinned. Returns whether any are left. */
+    const advanceHops = (time: number): boolean => {
+      let active = false;
+      for (const item of balls) {
+        const { hop, slot, ball } = item;
+        if (!hop || !slot || !grid) continue;
+        const to = slotPoint(slot, grid);
+        let t: number;
+        if (CONTAINER_FILL === "catch") {
+          // A short, quick ease onto the dot.
+          t = reducedMotion ? 1 : Math.min(1, (time - hop.start) / CATCH_MS);
+          const eased = 1 - (1 - t) ** 3;
+          ball.x = hop.x + (to.x - hop.x) * eased;
+          ball.y = hop.y + (to.y - hop.y) * eased;
+          resize(item, hop.radius + (GRID_DOT / 2 - hop.radius) * eased);
+        } else if (CONTAINER_FILL === "columns" || CONTAINER_FILL === "compose") {
+          // Falls under gravity, drawn into line with its column as it goes.
+          const seconds = (time - hop.start) / 1000;
+          const fallen = hop.vy * seconds + 0.5 * ballSettings.get().gravity * seconds * seconds;
+          t = reducedMotion || hop.y + fallen >= to.y ? 1 : 0;
+          // Further to go across takes longer, so it glides over rather than jumps.
+          const across = Math.max(COLUMN_ALIGN_S, Math.abs(to.x - hop.x) / COLUMN_ALIGN_SPEED);
+          const line = Math.min(1, seconds / across);
+          const eased = 1 - (1 - line) * (1 - line);
+          ball.x = hop.x + (to.x - hop.x) * eased;
+          ball.y = Math.min(to.y, hop.y + fallen);
+          resize(item, hop.radius + (GRID_DOT / 2 - hop.radius) * eased);
+        } else {
+          t = reducedMotion ? 1 : Math.min(1, (time - hop.start) / HOP_MS);
+          // An arc through a point above both ends: a quadratic curve, eased out as it lands.
+          const eased = 1 - (1 - t) * (1 - t);
+          const peak = Math.min(hop.y, to.y) - HOP_RISE;
+          const control = { x: (hop.x + to.x) / 2, y: 2 * peak - (hop.y + to.y) / 2 };
+          const u = 1 - eased;
+          ball.x = u * u * hop.x + 2 * u * eased * control.x + eased * eased * to.x;
+          ball.y = u * u * hop.y + 2 * u * eased * control.y + eased * eased * to.y;
+          resize(item, hop.radius + (GRID_DOT / 2 - hop.radius) * eased);
+        }
+        if (t < 1) {
+          active = true;
+          continue;
+        }
+        ball.x = to.x;
+        ball.y = to.y;
+        resize(item, GRID_DOT / 2);
+        item.hop = null;
+        ball.pinned = true;
+        ball.asleep = true;
+        ball.inside = true;
+        ball.squeeze = 0;
+        ball.contacts = [];
+        ball.ballContacts = [];
+        ball.rest = { x: to.x, y: to.y, time: 0 };
+        // Lands with a small squash, as on any bounce.
+        ball.hits++;
+        ball.hitSpeed = HOP_LANDING;
+        ball.hitNx = 0;
+        ball.hitNy = -1;
+        active = true;
+        if (CONTAINER_FILL === "compose") composeLater();
+      }
+      return active;
+    };
+
+    /* -----------------------------------------------------------------------
+     * Composing: once the balls have landed in the grid, the lit dots rearrange themselves into
+     * the block in its middle, one by one.
+     * --------------------------------------------------------------------- */
+
+    /** Whether the dots have been rearranged: from then on the container stays shut. */
+    let composed = false;
+    /** When the last ball landed in the grid, ms. */
+    let lastLanding = 0;
+
+    /**
+     * The slot straight under a ball at (x, y) in "compose": on top of the dots in that column, if
+     * the ball is over the grid, above them, and the column has room.
+     */
+    const slotUnder = (x: number, y: number): Slot | null => {
+      if (!grid) return null;
+      const col = Math.round((x - grid.x) / GRID_PITCH);
+      if (col < 0 || col >= grid.cols) return null;
+      let row = 0;
+      for (const { slot } of balls) {
+        if (slot && slot.col === col) row = Math.max(row, slot.row + 1);
+      }
+      if (row >= grid.rows) return null;
+      const slot = { row, col };
+      // Not one already below the stack, rolling in from beside it.
+      return y <= slotPoint(slot, grid).y ? slot : null;
+    };
+
+    /** Rearranges the dots once no ball has landed for a moment. */
+    const composeLater = () => {
+      lastLanding = performance.now();
+      later(() => {
+        const quiet = performance.now() - lastLanding >= COMPOSE_AFTER_MS - 1;
+        if (!composed && quiet && !balls.some((item) => item.hop)) compose();
+      }, COMPOSE_AFTER_MS);
+    };
+
+    /** Sets a dot changing from `from` to `to`, starting at `start`. */
+    const tweenDot = (
+      item: Dropped,
+      to: Partial<DotState>,
+      start: number,
+      ms: number,
+      end: Tween["end"],
+    ) => {
+      const { ball } = item;
+      const from = {
+        x: ball.x,
+        y: ball.y,
+        radius: ball.baseRadius,
+        opacity: Number(item.element.style.opacity || 1),
+      };
+      item.tween = { from, to: { ...from, ...to }, start, ms, end };
+    };
+
+    const compose = () => {
+      if (!grid) return;
+      const on = grid;
+      composed = true;
+      const now = performance.now();
+      const half = Math.floor(GRID_CENTRE / 2);
+      const middle = { col: Math.floor(on.cols / 2), row: Math.floor(on.rows / 2) };
+      const lit = balls.filter((item) => item.slot && !item.hop && !item.tween);
+      const key = ({ row, col }: Slot) => `${row},${col}`;
+
+      // Dots in the block's columns move up into it, lowest first, as far as it has room.
+      const moves: { item: Dropped; to: Slot }[] = [];
+      const off: Dropped[] = [];
+      for (let col = middle.col - half; col <= middle.col + half; col++) {
+        lit
+          .filter((item) => item.slot!.col === col)
+          .sort((a, b) => a.slot!.row - b.slot!.row)
+          .forEach((item, k) => {
+            if (k < GRID_CENTRE) moves.push({ item, to: { col, row: middle.row - half + k } });
+            else off.push(item);
+          });
+      }
+      // The rest switch off, the furthest from the middle first.
+      for (const item of lit) {
+        if (Math.abs(item.slot!.col - middle.col) > half) off.push(item);
+      }
+      const away = (item: Dropped) =>
+        Math.hypot(item.slot!.col - middle.col, item.slot!.row - middle.row);
+      off.sort((a, b) => away(b) - away(a));
+      off.forEach((item, i) => {
+        tweenDot(item, { opacity: 0 }, now + i * SWITCH_OFF_STEP_MS, SWITCH_OFF_MS, "remove");
+      });
+
+      moves.sort((a, b) => a.to.row - b.to.row || a.to.col - b.to.col);
+      moves.forEach(({ item, to }, i) => {
+        item.slot = to;
+        const { x, y } = slotPoint(to, on);
+        tweenDot(item, { x, y }, now + MOVE_UP_DELAY_MS + i * MOVE_UP_STEP_MS, MOVE_UP_MS, "pin");
+      });
+
+      // Then any of the block still missing switch on.
+      const filled = new Set(moves.map(({ to }) => key(to)));
+      const onAt = now + MOVE_UP_DELAY_MS + moves.length * MOVE_UP_STEP_MS + MOVE_UP_MS / 2;
+      let switched = 0;
+      for (let row = middle.row - half; row <= middle.row + half; row++) {
+        for (let col = middle.col - half; col <= middle.col + half; col++) {
+          const slot = { row, col };
+          if (filled.has(key(slot))) continue;
+          const { x, y } = slotPoint(slot, on);
+          const ball = createBall(x, y, 0, GRID_DOT / 2);
+          Object.assign(ball, { pinned: true, asleep: true, inside: true });
+          const item = makeItem(ball, GRID_DOT / 2, "page", layer);
+          item.moving = true;
+          item.slot = slot;
+          item.element.style.opacity = "0";
+          balls.push(item);
+          tweenDot(
+            item,
+            { opacity: 1 },
+            onAt + switched * SWITCH_ON_STEP_MS,
+            SWITCH_ON_MS,
+            "pin",
+          );
+          // Grows in from small as it lights up.
+          item.tween!.from.radius = GRID_DOT / 4;
+          switched++;
+        }
+      }
+      wake();
+    };
+
+    /** Plays the dots' scripted changes. Returns whether any are still to finish. */
+    const advanceTweens = (time: number): boolean => {
+      let active = false;
+      for (let i = balls.length - 1; i >= 0; i--) {
+        const item = balls[i];
+        const { tween, ball, element } = item;
+        if (!tween) continue;
+        const t = reducedMotion ? 1 : Math.min(1, Math.max(0, (time - tween.start) / tween.ms));
+        // Eased in and out, so a dot sets off and arrives gently.
+        const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+        const { from, to } = tween;
+        ball.x = from.x + (to.x - from.x) * eased;
+        ball.y = from.y + (to.y - from.y) * eased;
+        resize(item, from.radius + (to.radius - from.radius) * eased);
+        element.style.opacity = String(from.opacity + (to.opacity - from.opacity) * eased);
+        if (t < 1) {
+          active = true;
+          continue;
+        }
+        item.tween = null;
+        if (tween.end === "remove") {
+          element.remove();
+          balls.splice(i, 1);
+          continue;
+        }
+        element.style.opacity = "";
+        ball.rest = { x: ball.x, y: ball.y, time: 0 };
+      }
+      return active;
     };
 
     /** Draws new bounces as a squash and lets the spring ease each ball back. */
@@ -504,7 +1023,9 @@ export function HomeHeroBall() {
 
     /** The moving balls in one frame. */
     const inFrame = (where: Frame) =>
-      balls.filter((item) => item.moving && item.frame === where).map((item) => item.ball);
+      balls
+        .filter((item) => item.moving && !item.hop && !item.tween && item.frame === where)
+        .map((item) => item.ball);
 
     /**
      * Moves a ball from the hero frame to the page frame, keeping it where it is on screen:
@@ -589,6 +1110,8 @@ export function HomeHeroBall() {
       previousTime = time;
 
       let awake = balls.some((item) => item.moving && !item.ball.asleep);
+      // The dots still to fill, for balls passing them to be caught.
+      const catching = CONTAINER_FILL === "catch" ? freeTargets() : [];
       while (awake && remaining > 0) {
         const dt = Math.min(MAX_STEP, remaining);
         remaining -= dt;
@@ -607,8 +1130,12 @@ export function HomeHeroBall() {
         landOnPanel(current.page, pageTop);
         const pageAwake = stepBalls(inFrame("page"), current.page, dt);
         awake = heroAwake || pageAwake;
+        if (catching.length) catchBalls(catching, time);
       }
       clearLost();
+      startHops(time);
+      if (advanceHops(time)) awake = true;
+      if (advanceTweens(time)) awake = true;
       if (bigJumpIfSettled()) awake = true;
       // A ball that has just landed is still easing back after the physics has stopped.
       const easing = springs(elapsed);
@@ -629,7 +1156,7 @@ export function HomeHeroBall() {
       if (reducedMotion || bigJumpAfter <= 0 || bigJump <= 0 || addedSinceBigJump < bigJumpAfter) {
         return false;
       }
-      const settled = balls.filter((item) => item.moving && item.ball.asleep).length;
+      const settled = balls.filter((item) => item.moving && !item.slot && item.ball.asleep).length;
       if (settled < bigJumpAfter) return false;
       addedSinceBigJump = 0;
       dropping().forEach((ball) => joltBall(ball, BIG_JUMP_LIFT * bigJump));
@@ -638,7 +1165,8 @@ export function HomeHeroBall() {
 
     /** Restarts the loop if any ball has somewhere to go. */
     const wake = () => {
-      if (frame || !dropping().some((ball) => !ball.asleep)) return;
+      const scripted = balls.some((item) => item.hop || item.tween);
+      if (frame || (!dropping().some((ball) => !ball.asleep) && !scripted)) return;
       previousTime = 0;
       // Where the mouse wandered while nothing moved is no swipe.
       pointerFrom = pointer;
@@ -700,6 +1228,9 @@ export function HomeHeroBall() {
         drawn: "",
         outline: null,
         drawnAt: 0,
+        slot: null,
+        hop: null,
+        tween: null,
       };
     };
 
@@ -1034,8 +1565,8 @@ export function HomeHeroBall() {
       if (clickJolt) {
         // Page balls are in the page layer's coordinates, so the click is moved into them.
         const origin = layer.getBoundingClientRect();
-        for (const { ball, frame: where, moving } of balls) {
-          if (!moving) continue;
+        for (const { ball, frame: where, moving, hop, tween } of balls) {
+          if (!moving || hop || tween) continue;
           const x = where === "page" ? at.x - origin.left : at.x;
           const y = where === "page" ? at.y - origin.top : at.y;
           if (Math.hypot(ball.x - x, ball.y - y) <= CLICK_JOLT_RADIUS) joltBall(ball, CLICK_LIFT * clickJolt);

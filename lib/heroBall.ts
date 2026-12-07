@@ -18,6 +18,11 @@ export type Ledge = {
    * instead of resting on top.
    */
   open?: boolean;
+  /**
+   * When open, only this stretch of the top is: the rest is a lid balls rest on, and only a ball
+   * over the gap drops in.
+   */
+  gap?: { left: number; right: number } | null;
 };
 
 export type Magnet = {
@@ -106,6 +111,11 @@ export type Ball = {
   inside: boolean;
   /** At rest: it stays exactly where it is until something hits it hard. */
   asleep: boolean;
+  /**
+   * Fixed in place, as a dot in the container's grid: asleep for good. Other balls bounce off
+   * it, but nothing wakes it or throws it.
+   */
+  pinned: boolean;
   /** Where it was when it last moved, and how long ago. */
   rest: { x: number; y: number; time: number };
 };
@@ -282,19 +292,42 @@ function collide(ball: Ball, outline: Point[], material: Material, dt: number): 
 }
 
 /** The panel's top edge with its rounded corners, carried far enough down to act as solid. */
-export function ledgeOutline({ left, right, top, radius }: Ledge): Point[] {
+/** A block with a flat top from `left` to `right`, its top corners rounded by these radii. */
+function blockOutline(
+  left: number,
+  right: number,
+  top: number,
+  leftRadius: number,
+  rightRadius: number,
+): Point[] {
   const steps = 10;
-  const corner = (cx: number, from: number): Point[] =>
+  const corner = (cx: number, radius: number, from: number): Point[] =>
     Array.from({ length: steps + 1 }, (_, i) => {
       const angle = from + (i / steps) * (Math.PI / 2);
       return [cx + radius * Math.cos(angle), top + radius + radius * Math.sin(angle)];
     });
   return [
     [left, top + 4000],
-    ...corner(left + radius, Math.PI),
-    ...corner(right - radius, Math.PI * 1.5),
+    ...corner(left + leftRadius, leftRadius, Math.PI),
+    ...corner(right - rightRadius, rightRadius, Math.PI * 1.5),
     [right, top + 4000],
   ];
+}
+
+export function ledgeOutline({ left, right, top, radius }: Ledge): Point[] {
+  return blockOutline(left, right, top, radius, radius);
+}
+
+/** Corners of the lid at the edges of the gap: only just rounded, so balls don't roll in. */
+const GAP_CORNER = 2;
+
+/** The lid either side of an open ledge's gap. */
+function lidOutlines({ left, right, top, radius, gap }: Ledge): Point[][] {
+  if (!gap) return [];
+  const lids: Point[][] = [];
+  if (gap.left > left + radius) lids.push(blockOutline(left, gap.left, top, radius, GAP_CORNER));
+  if (gap.right < right - radius) lids.push(blockOutline(gap.right, right, top, GAP_CORNER, radius));
+  return lids;
 }
 
 export function createBall(x: number, y: number, vx: number, radius: number): Ball {
@@ -319,6 +352,7 @@ export function createBall(x: number, y: number, vx: number, radius: number): Ba
     fallen: false,
     inside: false,
     asleep: false,
+    pinned: false,
     rest: { x, y, time: 0 },
   };
 }
@@ -391,6 +425,7 @@ function updateSqueeze(ball: Ball, world: World, dt: number): boolean {
 
 /** Wakes a ball, and any sleeping balls stacked on it. */
 export function wakeBall(ball: Ball, balls: Ball[]) {
+  if (ball.pinned) return;
   ball.asleep = false;
   ball.gaveUp = false;
   ball.rest.time = 0;
@@ -409,6 +444,7 @@ const MAX_JOLT_SPEED = 900;
  * gets a slightly different share and some sideways speed, so they scatter and roll.
  */
 export function joltBall(ball: Ball, lift: number) {
+  if (ball.pinned) return;
   ball.vy = Math.max(-MAX_JOLT_SPEED, ball.vy - lift * (0.75 + Math.random() * 0.5));
   ball.vx += lift * (Math.random() - 0.5) * 0.5;
   ball.asleep = false;
@@ -467,7 +503,8 @@ function collideBalls(a: Ball, b: Ball, balls: Ball[], dt: number) {
     const [sleeper, other, side] = a.asleep ? [a, b, 1] : [b, a, -1];
     const impact = -side * (other.vx * nx + other.vy * ny);
     // A gentle touch treats the sleeper as solid, so it carries the weight without shifting.
-    if (impact < WAKE_SPEED) {
+    // A pinned ball never gives way, however hard it is hit.
+    if (impact < WAKE_SPEED || sleeper.pinned) {
       other.x = sleeper.x + side * nx * reach;
       other.y = sleeper.y + side * ny * reach;
       note(other.ballContacts, side * nx, side * ny);
@@ -669,6 +706,8 @@ function stepBall(ball: Ball, world: World, dt: number) {
     if (!ledge || ball.y > ledge.top) ball.fallen = true;
     else if (!ledge.open && ball.y + radius >= ledge.top - 1) {
       collide(ball, ledgeOutline(ledge), PANEL, dt);
+    } else if (ledge.gap && ball.y + radius >= ledge.top - 1) {
+      for (const lid of lidOutlines(ledge)) collide(ball, lid, PANEL, dt);
     }
     onFloor = ball.fallen;
 
@@ -708,9 +747,10 @@ function stepBall(ball: Ball, world: World, dt: number) {
 function updateInside(ball: Ball, ledge: Ledge): boolean {
   const { radius } = ball;
   if (!ball.inside) {
-    const within =
-      ball.x >= ledge.left + CONTAINER_INSET + radius &&
-      ball.x <= ledge.right - CONTAINER_INSET - radius;
+    const within = ledge.gap
+      ? ball.x >= ledge.gap.left && ball.x <= ledge.gap.right
+      : ball.x >= ledge.left + CONTAINER_INSET + radius &&
+        ball.x <= ledge.right - CONTAINER_INSET - radius;
     if (ledge.open && within && ball.y >= ledge.top) ball.inside = true;
   } else if (ball.y + radius < ledge.top) {
     ball.inside = false;
