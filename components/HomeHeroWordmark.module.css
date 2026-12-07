@@ -109,8 +109,9 @@
 }
 
 /*
- * The outline stays once the fill has faded out on scroll, then fades itself
- * (`HomeHeroScroll` sets `--wordmark-stroke`), so it can't be seen further down the page.
+ * The outline stays at full strength while the letters are in view, and is switched off once the
+ * panel has covered them (`HomeHeroScroll` sets `--wordmark-stroke`), so it can't be seen further
+ * down the page.
  */
 .outline {
   fill: none;

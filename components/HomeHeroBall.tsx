@@ -29,6 +29,8 @@ const SPAWN_GAP = 20;
  * letters then.
  */
 const WIPE_END_MS = 800;
+/** Scrolled less than this many pixels, balls on the panel still bounce off the letters. */
+const PAGE_LETTERS_UNTIL = 40;
 /** The panel opens, and balls sink in, once its top is within this share of the screen's top. */
 const OPEN_AT = 0.15;
 /** Fewest pixels between the button and the panel's top for a new ball to be launched. */
@@ -216,7 +218,11 @@ export function HomeHeroBall() {
         },
         page: {
           ...shared,
-          letters: [],
+          // With the page at the top, balls piled on the panel are held out of the letters too,
+          // as they were before the wordmark was fixed. They are in page coordinates, so these
+          // are the letters where they stand at the top. Further down, the panel is covering
+          // them, and balls riding up on it are free of them.
+          letters: window.scrollY < PAGE_LETTERS_UNTIL ? letters : [],
           ledge: box
             ? {
                 left: box.left,
