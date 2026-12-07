@@ -59,7 +59,7 @@ const CONTAINER_BALLS = 0;
  * - "pile": they pile up on its floor.
  * Which slot each ball takes is the place to start for drawing pictures with it.
  */
-const CONTAINER_FILL = "compose" as "compose" | "catch" | "columns" | "grid" | "pile";
+const CONTAINER_FILL = "pile" as "compose" | "catch" | "columns" | "grid" | "pile";
 /** In "compose", how long after the last ball lands the dots start to rearrange, ms. */
 const COMPOSE_AFTER_MS = 1200;
 /** Switching a dot off: how long it takes, and the gap before the next starts, ms. */
