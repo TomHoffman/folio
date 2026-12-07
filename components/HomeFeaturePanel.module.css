@@ -8,6 +8,8 @@
  * padding Clients already has.
  */
 .wrap {
+  --feature-panel-gap: 16px;
+
   flex-shrink: 0;
   margin: 0 var(--page-gutter-x) calc(3em + 2 * var(--section-heading-font-size));
 }
@@ -16,6 +18,11 @@
   .wrap {
     margin-bottom: calc(5em + 2 * var(--section-heading-font-size));
   }
+}
+
+/* A panel with another under it: only a small gap between them. The last one keeps the margin. */
+.wrapAbove {
+  margin-bottom: var(--feature-panel-gap);
 }
 
 .panel {

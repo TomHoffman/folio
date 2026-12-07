@@ -21,6 +21,12 @@ const CARD_LAYOUT = "empty" as CardLayout;
 /** Temporary tuning controls under the organic cells. Set to true to bring them back. */
 const SHOW_CELL_SETTINGS = false;
 
+/**
+ * Set to false when no card grid sits under this panel.
+ * (Kept so the panel can go back to being the last one.)
+ */
+export const PANEL_HAS_GRID_BELOW = true;
+
 /** Panel under the home hero, from Figma "Website 2026" frame `6877:45896`. Holds card experiments. */
 export function HomeFeaturePanel() {
   const pathname = usePathname();
@@ -37,7 +43,9 @@ export function HomeFeaturePanel() {
 
   return (
     // The wrapper is observed and stays put; only the panel inside it moves.
-    <div ref={ref} className={styles.wrap} data-ball-ledge>
+    <div ref={ref} className={`${styles.wrap} ${PANEL_HAS_GRID_BELOW ? styles.wrapAbove : ""}`}
+      data-ball-ledge
+    >
       {CARD_LAYOUT === "uniform" ? (
         // The grid draws its own frame.
         <div className={revealClass} style={revealStyle}>

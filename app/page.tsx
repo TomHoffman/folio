@@ -2,6 +2,7 @@ import { HomeFeaturePanel } from "@/components/HomeFeaturePanel";
 import { HomeFeaturedGrids } from "@/components/HomeFeaturedGrids";
 import { HomeHeroBall } from "@/components/HomeHeroBall";
 import { HomeHeroBallSettings } from "@/components/HomeHeroBallSettings";
+import { HomeCardGrid } from "@/components/HomeCardGrid";
 import { HomeHeroWordmark } from "@/components/HomeHeroWordmark";
 import { LogoGrid } from "@/components/LogoGrid";
 import { visibleProjectsForHomeFeatured } from "@/data/projects";
@@ -24,6 +25,7 @@ export default function HomePage() {
       {/* Scrolls up over the fixed wordmark. */}
       <div className={mainStyles.homeCover}>
         <HomeFeaturePanel />
+        <HomeCardGrid />
         <LogoGrid
           title="Clients"
           indicatorColor="secondary"
