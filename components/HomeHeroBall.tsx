@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { ballPlayback } from "@/lib/ballPlayback";
 import { BALL_PALETTE, ballSettings } from "@/lib/ballSettings";
+import { ballOutline, ballShape } from "@/lib/ballShape";
 import {
   createBall,
   joltBall,
@@ -55,6 +56,19 @@ const SQUASH = {
   damping: 17,
 };
 
+/** Seconds a fully pinched ball takes to ease towards a new outline (about 63% of the way). */
+const OUTLINE_EASE = 0.09;
+
+/**
+ * What a hit leaves rippling round the edge of an organic ball: a 3-lobed and a 4-lobed
+ * wobble, each a spring that is quicker and dies away sooner than the squash. `kick` is the
+ * rate a full-strength hit starts them at (a share of the radius per second).
+ */
+const RIPPLES = {
+  three: { stiffness: 3000, damping: 10, kick: 7 },
+  four: { stiffness: 6400, damping: 14, kick: 7 },
+};
+
 type Dropped = {
   ball: Ball;
   element: HTMLSpanElement;
@@ -69,6 +83,17 @@ type Dropped = {
   hitsSeen: number;
   /** Whether its first bounce has already made the other balls hop. */
   landed: boolean;
+  /** The two ripples an impact leaves round its edge (3 and 4 lobes), and their rates. */
+  ripple3: number;
+  ripple4: number;
+  rippleRate3: number;
+  rippleRate4: number;
+  /** Whether it is drawn as a blob, and the last blob drawn (to skip what hasn't changed). */
+  blob: boolean;
+  drawn: string;
+  /** The outline last drawn (to ease from), and when. */
+  outline: { xs: number[]; ys: number[] } | null;
+  drawnAt: number;
 };
 
 /**
@@ -162,9 +187,52 @@ export function HomeHeroBall() {
       };
     };
 
-    const draw = ({ ball, element, squash, squashNx, squashNy }: Dropped) => {
+    const draw = (item: Dropped) => {
+      const { ball, element, squash, squashNx, squashNy } = item;
       // Never past the page bottom, even by a nudge from another ball: it would add scroll.
       const y = world ? Math.min(ball.y, world.floor - ball.radius) : ball.y;
+
+      const deformed =
+        Math.abs(squash) > 0.002 ||
+        Math.abs(item.ripple3) > 0.002 ||
+        Math.abs(item.ripple4) > 0.002 ||
+        ball.squeeze > 0;
+      if (ballSettings.get().organic) {
+        if (!deformed) {
+          if (item.blob) restoreCircle(item);
+          element.style.translate = `${ball.x - ball.baseRadius}px ${y - ball.baseRadius}px`;
+          return;
+        }
+        const outline = ballOutline({
+          baseRadius: ball.baseRadius,
+          radius: ball.radius,
+          squeeze: ball.squeeze,
+          squeezeAngle: ball.squeezeAngle,
+          contacts: ball.contacts,
+          squash,
+          squashNx,
+          squashNy,
+          ripple3: item.ripple3,
+          ripple4: item.ripple4,
+          time: performance.now() / 1000,
+          floorGap: world ? world.floor - y : Infinity,
+        });
+        settle(item, outline);
+        const shape = ballShape(outline);
+        item.blob = true;
+        element.style.transform = "";
+        element.style.borderRadius = "0";
+        element.style.translate = `${ball.x + shape.left}px ${y + shape.top}px`;
+        element.style.width = `${shape.width}px`;
+        element.style.height = `${shape.height}px`;
+        if (item.drawn !== shape.path) {
+          item.drawn = shape.path;
+          element.style.clipPath = shape.path;
+        }
+        return;
+      }
+
+      if (item.blob) restoreCircle(item);
       element.style.translate = `${ball.x - ball.baseRadius}px ${y - ball.baseRadius}px`;
       const parts: string[] = [];
       if (Math.abs(squash) > 0.002) {
@@ -183,6 +251,40 @@ export function HomeHeroBall() {
         );
       }
       element.style.transform = parts.join(" ");
+    };
+
+    /**
+     * A pinched ball's outline eases towards where it is going rather than jumping there, so the
+     * quick flicker of what it touches (contacts come and go from one frame to the next) doesn't
+     * make it shiver; it also makes it feel thick and slow. Frames are skipped over for a ball
+     * that isn't pinched, which follows its springs directly.
+     */
+    const settle = (item: Dropped, outline: { xs: number[]; ys: number[] }) => {
+      const now = performance.now();
+      const seconds = Math.min(0.05, (now - item.drawnAt) / 1000);
+      item.drawnAt = now;
+      const previous = item.outline;
+      const follow = item.ball.squeeze > 0 ? Math.min(1, item.ball.squeeze / 0.05) : 0;
+      const ease = follow > 0 ? 1 - Math.exp(-seconds / (OUTLINE_EASE * follow)) : 1;
+      if (previous && ease < 1 && previous.xs.length === outline.xs.length) {
+        for (let k = 0; k < outline.xs.length; k++) {
+          outline.xs[k] = previous.xs[k] + (outline.xs[k] - previous.xs[k]) * ease;
+          outline.ys[k] = previous.ys[k] + (outline.ys[k] - previous.ys[k]) * ease;
+        }
+      }
+      item.outline = { xs: outline.xs.slice(), ys: outline.ys.slice() };
+    };
+
+    /** Back to a plain round ball, as the element starts out. */
+    const restoreCircle = (item: Dropped) => {
+      const size = `${item.ball.baseRadius * 2}px`;
+      item.blob = false;
+      item.drawn = "";
+      item.outline = null;
+      item.element.style.width = size;
+      item.element.style.height = size;
+      item.element.style.borderRadius = "";
+      item.element.style.clipPath = "";
     };
 
     const dropping = () => balls.filter((item) => item.moving).map((item) => item.ball);
@@ -242,12 +344,38 @@ export function HomeHeroBall() {
             item.squashNx = ball.hitNx;
             item.squashNy = ball.hitNy;
           }
+          // A hit also sets the edge rippling, harder the harder the hit; the squash setting
+          // scales it too.
+          if (ballSettings.get().organic) {
+            item.rippleRate3 += RIPPLES.three.kick * amount * intensity;
+            item.rippleRate4 += RIPPLES.four.kick * amount * intensity;
+          }
           ball.hitSpeed = 0;
         }
-        if (item.squash === 0 && item.squashRate === 0) continue;
-        // Small steps, so the spring stays stable when frames are slow.
+        // Small steps, so the springs stay stable when frames are slow.
         const steps = Math.ceil(seconds / 0.008);
         const dt = seconds / steps;
+        if (item.ripple3 || item.rippleRate3 || item.ripple4 || item.rippleRate4) {
+          for (let i = 0; i < steps; i++) {
+            item.rippleRate3 +=
+              (-RIPPLES.three.stiffness * item.ripple3 - RIPPLES.three.damping * item.rippleRate3) *
+              dt;
+            item.ripple3 += item.rippleRate3 * dt;
+            item.rippleRate4 +=
+              (-RIPPLES.four.stiffness * item.ripple4 - RIPPLES.four.damping * item.rippleRate4) *
+              dt;
+            item.ripple4 += item.rippleRate4 * dt;
+          }
+          if (
+            Math.abs(item.ripple3) + Math.abs(item.ripple4) < 0.002 &&
+            Math.abs(item.rippleRate3) + Math.abs(item.rippleRate4) < 0.05
+          ) {
+            item.ripple3 = item.ripple4 = item.rippleRate3 = item.rippleRate4 = 0;
+          } else {
+            active = true;
+          }
+        }
+        if (item.squash === 0 && item.squashRate === 0) continue;
         for (let i = 0; i < steps; i++) {
           item.squashRate +=
             (-SQUASH.stiffness * item.squash - SQUASH.damping * item.squashRate) * dt;
@@ -354,6 +482,14 @@ export function HomeHeroBall() {
         squashNy: -1,
         hitsSeen: 0,
         landed: false,
+        ripple3: 0,
+        ripple4: 0,
+        rippleRate3: 0,
+        rippleRate4: 0,
+        blob: false,
+        drawn: "",
+        outline: null,
+        drawnAt: 0,
       };
       balls.push(item);
       trim();
@@ -425,6 +561,7 @@ export function HomeHeroBall() {
     const applySettings = () => {
       const next = ballSettings.get();
       layer.style.setProperty("--ball-colour", next.colour);
+      if (next.organic !== applied.organic) balls.forEach(draw);
       if (next.mixed !== applied.mixed) balls.forEach((item) => colourBall(item.element, next.mixed));
       if (next.maxBalls < applied.maxBalls) trim();
       if (next.magnet !== applied.magnet || next.magnetReach !== applied.magnetReach) {

@@ -38,6 +38,16 @@ export function HomeHeroBallSettings() {
               {group.title === "Balls" ? (
                 <>
                   <label className={styles.colour}>
+                    <span>Organic shape</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.organic}
+                      onChange={(event) =>
+                        ballSettings.set({ ...settings, organic: event.target.checked })
+                      }
+                    />
+                  </label>
+                  <label className={styles.colour}>
                     <span>Mix of colours</span>
                     <input
                       type="checkbox"

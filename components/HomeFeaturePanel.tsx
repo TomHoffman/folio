@@ -18,8 +18,8 @@ type CardLayout = "empty" | "uniform" | "organic";
  */
 const CARD_LAYOUT = "empty" as CardLayout;
 
-/** Temporary tuning controls under the organic cells. Set to false to hide them. */
-const SHOW_CELL_SETTINGS = true;
+/** Temporary tuning controls under the organic cells. Set to true to bring them back. */
+const SHOW_CELL_SETTINGS = false;
 
 /** Panel under the home hero, from Figma "Website 2026" frame `6877:45896`. Holds card experiments. */
 export function HomeFeaturePanel() {

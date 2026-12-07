@@ -109,7 +109,7 @@ const BALL_FRICTION = 0.5;
  */
 const ON_BALL: Material = { bounce: 0.4, rolling: 1500 };
 /** Impacts faster than this wake a sleeping ball and whatever is stacked on it. */
-const WAKE_SPEED = 600;
+const WAKE_SPEED = 150;
 /** Moving less than this for `SLEEP_SECONDS` puts a ball to sleep. */
 const SLEEP_DISTANCE = 1.5;
 const SLEEP_SECONDS = 0.4;

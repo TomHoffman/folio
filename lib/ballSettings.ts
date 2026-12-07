@@ -1,7 +1,7 @@
 /** Tuning values for the hero balls, shared by the ball layer and the settings panel. */
 
 /** Each new ball takes one of these at random while `mixed` is on. */
-export const BALL_PALETTE = ["#ffdb12", "#44b0ff", "#69f1d8", "#e59ee5", "#ff8a54"];
+export const BALL_PALETTE = ["#ffdb12", "#69f1d8"];
 
 export type BallSettings = {
   /** Smallest ball diameter, px. Each new ball gets a random size between this and `sizeMax`. */
@@ -10,6 +10,8 @@ export type BallSettings = {
   sizeMax: number;
   /** The one colour every ball takes when `mixed` is off. */
   colour: string;
+  /** Draw balls as soft blobs that flatten, bulge and wobble, rather than squashed circles. */
+  organic: boolean;
   /** Pick each new ball's colour at random from `BALL_PALETTE`. */
   mixed: boolean;
   /** Seconds from one ball to the next. */
@@ -45,6 +47,7 @@ export const DEFAULT_BALL_SETTINGS: BallSettings = {
   sizeMax: 24,
   colour: "#ffdb12",
   mixed: true,
+  organic: true,
   interval: 3,
   maxBalls: 150,
   drift: 120,
@@ -53,14 +56,14 @@ export const DEFAULT_BALL_SETTINGS: BallSettings = {
   squash: 1,
   scrollJolt: 1,
   clickJolt: 1,
-  landingJump: 0.6,
+  landingJump: 0,
   magnet: 0.7,
   magnetReach: 220,
   jelly: 0,
   jellySpeed: 1,
 };
 
-type NumberKey = Exclude<keyof BallSettings, "colour" | "mixed">;
+type NumberKey = Exclude<keyof BallSettings, "colour" | "mixed" | "organic">;
 
 type BallSettingControl = {
   key: NumberKey;

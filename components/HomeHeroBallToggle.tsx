@@ -6,13 +6,14 @@ import styles from "./HomeHeroWordmark.module.css";
 
 const ASSET_DIR = "/images/home/hero-wordmark";
 
-type ButtonStyle = "availability" | "plus";
+type HeroVersion = 1 | 2;
 
 /**
- * Which button is on screen: the availability pill (Figma `6890:47343`), or the earlier round +
- * button. Balls drop from the pill's yellow dot, or from just below the +.
+ * Which hero design is on screen. Change the number to switch.
+ *  1: the availability pill (Figma `6890:47343`); balls drop from its yellow dot.
+ *  2: the earlier round + button; balls start at the centre just below it.
  */
-const BUTTON_STYLE = "availability" as ButtonStyle;
+const HERO_VERSION = 1 as HeroVersion;
 
 /** Whether the dot pulses while balls are launching. Switched off for now. */
 const SHOW_PULSE = false;
@@ -22,7 +23,7 @@ export function HomeHeroBallToggle() {
   const playing = useSyncExternalStore(ballPlayback.subscribe, ballPlayback.isPlaying, () => true);
   const action = playing ? "pause balls" : "play balls";
 
-  if (BUTTON_STYLE === "plus") {
+  if (HERO_VERSION === 2) {
     return (
       <button
         type="button"
