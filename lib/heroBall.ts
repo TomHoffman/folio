@@ -174,6 +174,11 @@ function closestOnSegment(x: number, y: number, a: Point, b: Point): Point {
   return [a[0] + dx * t, a[1] + dy * t];
 }
 
+/** Whether a point lies inside a letter's solid parts: inside an odd number of its outlines. */
+export function isInLetters(x: number, y: number, letters: Point[][]): boolean {
+  return letters.filter((outline) => isInside(x, y, outline)).length % 2 === 1;
+}
+
 function isInside(x: number, y: number, outline: Point[]): boolean {
   let inside = false;
   for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {

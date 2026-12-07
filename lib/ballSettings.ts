@@ -14,7 +14,9 @@ export type BallSettings = {
   organic: boolean;
   /** Pick each new ball's colour at random from `BALL_PALETTE`. */
   mixed: boolean;
-  /** Seconds from one ball to the next. */
+  /** Balls launched together, side by side, when the page loads. */
+  firstBurst: number;
+  /** Seconds from one ball to the next, after the first launch. */
   interval: number;
   /** Adding more than this takes away the oldest. */
   maxBalls: number;
@@ -43,12 +45,13 @@ export type BallSettings = {
 };
 
 export const DEFAULT_BALL_SETTINGS: BallSettings = {
-  sizeMin: 10,
-  sizeMax: 24,
-  colour: "#ffdb12",
-  mixed: true,
+  sizeMin: 16,
+  sizeMax: 16,
+  colour: "#c7ecf5",
+  mixed: false,
   organic: true,
-  interval: 3,
+  firstBurst: 3,
+  interval: 2.5,
   maxBalls: 150,
   drift: 120,
   gravity: 2400,
@@ -79,6 +82,7 @@ export const BALL_SETTING_GROUPS: { title: string; controls: BallSettingControl[
     controls: [
       { key: "sizeMin", label: "Smallest size (px)", min: 4, max: 60, step: 1 },
       { key: "sizeMax", label: "Largest size (px)", min: 4, max: 60, step: 1 },
+      { key: "firstBurst", label: "Balls in the first launch", min: 1, max: 20, step: 1 },
       { key: "interval", label: "Seconds between balls", min: 0.1, max: 10, step: 0.1 },
       { key: "maxBalls", label: "Most balls at once", min: 5, max: 500, step: 5 },
       { key: "drift", label: "Sideways speed at launch", min: 0, max: 400, step: 5 },

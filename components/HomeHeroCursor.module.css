@@ -39,3 +39,87 @@
 .wrap[data-visible="true"] .bubble {
   opacity: var(--bubble-opacity);
 }
+
+/*
+ * The crosshair: two hairlines centred on the pointer. Each line is the same backdrop filter as
+ * the bubble, so it shows light over the dark page and grey over the white letters, but fainter.
+ */
+.crosshair {
+  --crosshair-size: 22px;
+  --crosshair-line: 1px;
+
+  position: relative;
+  width: var(--crosshair-size);
+  height: var(--crosshair-size);
+  margin: calc(var(--crosshair-size) / -2) 0 0 calc(var(--crosshair-size) / -2);
+}
+
+/* Faded on the lines themselves, as with the bubble, so the filter still sees the page. */
+.lineX,
+.lineY {
+  position: absolute;
+  -webkit-backdrop-filter: var(--bubble-filter);
+  backdrop-filter: var(--bubble-filter);
+  opacity: 0;
+  transition: opacity 300ms ease-out;
+}
+
+.wrap[data-visible="true"] :is(.lineX, .lineY) {
+  opacity: 0.6;
+}
+
+.lineX {
+  top: calc(50% - var(--crosshair-line) / 2);
+  left: 0;
+  width: 100%;
+  height: var(--crosshair-line);
+}
+
+.lineY {
+  top: 0;
+  left: calc(50% - var(--crosshair-line) / 2);
+  width: var(--crosshair-line);
+  height: 100%;
+}
+
+/*
+ * The box crosshair from Figma, centred on the pointer. A click that drops a ball pulses it:
+ * it grows a little and brightens, then settles back.
+ */
+.box {
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.box img {
+  display: block;
+}
+
+.wrap[data-visible="true"] .box {
+  opacity: 1;
+}
+
+.box[data-pulse] {
+  animation: boxPulse 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes boxPulse {
+  30% {
+    transform: scale(1.2);
+    filter: brightness(1.8);
+  }
+
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .box[data-pulse] {
+    animation: none;
+  }
+}

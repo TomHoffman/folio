@@ -21,14 +21,13 @@ const CARD_LAYOUT = "empty" as CardLayout;
 /** Temporary tuning controls under the organic cells. Set to true to bring them back. */
 const SHOW_CELL_SETTINGS = false;
 
-/**
- * Set to false when no card grid sits under this panel.
- * (Kept so the panel can go back to being the last one.)
- */
-export const PANEL_HAS_GRID_BELOW = true;
-
 /** Panel under the home hero, from Figma "Website 2026" frame `6877:45896`. Holds card experiments. */
-export function HomeFeaturePanel() {
+export function HomeFeaturePanel({
+  gridBelow = false,
+}: {
+  /** A card grid sits under the panel: only a small gap, and the grid keeps the gap to Clients. */
+  gridBelow?: boolean;
+}) {
   const pathname = usePathname();
   const [settings, setSettings] = useState(DEFAULT_CELL_SETTINGS);
   const { ref, isVisible } = useScrollRevealElement<HTMLDivElement>({
@@ -43,7 +42,7 @@ export function HomeFeaturePanel() {
 
   return (
     // The wrapper is observed and stays put; only the panel inside it moves.
-    <div ref={ref} className={`${styles.wrap} ${PANEL_HAS_GRID_BELOW ? styles.wrapAbove : ""}`}
+    <div ref={ref} className={`${styles.wrap} ${gridBelow ? styles.wrapAbove : ""}`}
       data-ball-ledge
     >
       {CARD_LAYOUT === "uniform" ? (

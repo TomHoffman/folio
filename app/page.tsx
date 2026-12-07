@@ -9,6 +9,8 @@ import { visibleProjectsForHomeFeatured } from "@/data/projects";
 import mainStyles from "./main.module.css";
 
 const HOME_FEATURED_COUNT = 5;
+/** The card grid (`HomeCardGrid`) under the empty container. Hidden for now; true brings it back. */
+const SHOW_CARD_GRID = false;
 const homeFeaturedProjects = visibleProjectsForHomeFeatured.slice(0, HOME_FEATURED_COUNT);
 
 export default function HomePage() {
@@ -24,8 +26,8 @@ export default function HomePage() {
       <HomeHeroBallSettings />
       {/* Scrolls up over the fixed wordmark. */}
       <div className={mainStyles.homeCover}>
-        <HomeFeaturePanel />
-        <HomeCardGrid />
+        <HomeFeaturePanel gridBelow={SHOW_CARD_GRID} />
+        {SHOW_CARD_GRID ? <HomeCardGrid /> : null}
         <LogoGrid
           title="Clients"
           indicatorColor="secondary"

@@ -7,7 +7,8 @@ const COVERED_MARGIN = 8;
 
 /**
  * Scroll effects on the hero. It sets `--hero-scroll` (how far the page has scrolled, px), which
- * the stylesheet uses to hold the intro and button back a little as they scroll out (parallax).
+ * the stylesheet uses for the parallax on the intro and button (when `INTRO_MOTION` in
+ * `HomeHeroWordmark` is "parallax").
  *
  * It also sets `--wordmark-fill` and `--wordmark-stroke`, which the stylesheet turns into the
  * wordmark's opacities. The letters keep their full fill as the panel scrolls up over them. Once
@@ -23,7 +24,6 @@ export function HomeHeroScroll() {
     const hero = markerRef.current?.closest("section");
     const wordmark = hero?.querySelector("h1");
     if (!hero || !wordmark) return;
-
     let frame = 0;
     const update = () => {
       frame = 0;

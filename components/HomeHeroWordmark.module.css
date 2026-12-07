@@ -17,7 +17,8 @@
   /* Just short of the viewport, so the next section peeks in and signals there is more to scroll. */
   min-height: 94vh;
   min-height: 94svh;
-  padding: clamp(3rem, 10.26vh, 8rem) 0 clamp(1.5rem, 4.95vh, 4rem);
+  --hero-padding-top: clamp(3rem, 10.26vh, 8rem);
+  padding: var(--hero-padding-top) 0 clamp(1.5rem, 4.95vh, 4rem);
 
   /* Clicking around the hero (it jolts the balls) must not select the wordmark or copy. */
   -webkit-user-select: none;
@@ -42,6 +43,7 @@
  * Parallax: as the page scrolls, the intro and the button are each held back a little (they
  * move down by a share of the scroll), the button more than the text, so they drift apart as
  * they scroll out. `--hero-scroll` is the scroll distance, set by `HomeHeroScroll`.
+ * Hold (`data-intro-motion="hold"`, below) replaces this.
  */
 .intro {
   --parallax: 0.12;
@@ -308,20 +310,49 @@
   }
 }
 
+/* The intro and the button, together. */
+.top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/*
+ * Hold: the intro and button stick where they are as the page scrolls. They let go as the bottom
+ * of the hero (where the panel starts) comes up to them, its bottom padding still between, and
+ * from there scroll out ahead of the panel. No parallax with it.
+ */
+.hero[data-intro-motion="hold"] .top {
+  position: sticky;
+  top: var(--hero-padding-top);
+}
+
+.hero[data-intro-motion="hold"] :is(.intro, .more, .availability) {
+  transform: none;
+}
+
 /* The hero's bubble cursor (`HomeHeroCursor`) replaces the pointer; buttons keep theirs. */
 .hero[data-custom-cursor="true"] {
   cursor: none;
 }
 
-.hero[data-custom-cursor="true"] .availability,
-.hero[data-custom-cursor="true"] .more {
+/* The box crosshair from Figma as the system cursor ("boxSystem" in `HomeHeroCursor`), centred. */
+.hero[data-custom-cursor="box"] {
+  cursor:
+    url("/images/home/cursor/crosshair.svg") 8 8,
+    crosshair;
+}
+
+.hero[data-custom-cursor] .availability,
+.hero[data-custom-cursor] .more {
   cursor: pointer;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .intro,
   .more,
-  .availability {
+  .availability,
+  .hero[data-intro-motion="hold"] :is(.intro, .more, .availability) {
     transform: none;
   }
 }

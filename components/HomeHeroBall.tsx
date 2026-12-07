@@ -7,6 +7,7 @@ import { ballOutline, ballShape } from "@/lib/ballShape";
 import {
   CONTAINER_INSET,
   createBall,
+  isInLetters,
   joltBall,
   LETTER_SHAPES,
   magnetField,
@@ -18,6 +19,7 @@ import {
   type World,
 } from "@/lib/heroBall";
 import styles from "./HomeHeroBall.module.css";
+import { HERO_BALL_CLICK_EVENT } from "./HomeHeroCursor";
 
 /** Corner radius of the panel the balls land on. */
 const LEDGE_RADIUS = 24;
@@ -43,6 +45,18 @@ const CONTAINER_BALLS = 0;
 const SEED_SECONDS = 6;
 /** Pause between a ball appearing and dropping. */
 const DROP_DELAY_MS = 80;
+/** Space between the balls of the first launch, which appear side by side, px. */
+const BURST_GAP = 22;
+/**
+ * The first launch fans out: the middle balls drift at `BURST_DRIFT_INNER` times the usual
+ * sideways speed, the outer ones at `BURST_DRIFT_OUTER` times, so they land further apart.
+ */
+const BURST_DRIFT_INNER = 0.5;
+const BURST_DRIFT_OUTER = 2.2;
+/** The first launch's balls start up to this many px lower than the usual spot, at random. */
+const BURST_DROP_RANGE = 18;
+/** Roughly the time between one ball of the first launch setting off and the next, ms. */
+const BURST_STAGGER_MS = 90;
 /** The slowest sideways drift a ball starts with, as a share of the fastest (the setting). */
 const DRIFT_MIN_SHARE = 0.58;
 /**
@@ -129,10 +143,11 @@ type Dropped = {
 /**
  * Balls that drop from the hero's pause/play button, bounce off the wordmark and come to rest where they
  * land: in a letter, on the panel below, over its side at the bottom of the page, or on top of
- * each other. They launch every few seconds until the button pauses them, and not while the hero
- * is scrolled out of view; balls already on their way carry on. With reduced motion it starts
- * paused. Scrolling up jolts them: the quicker the scroll, the higher they jump. So does
- * clicking anywhere in the hero (other than its button). The cursor acts as a light magnet,
+ * each other. A few launch together on load, then one every few seconds until the button pauses
+ * them, and not while the hero is scrolled out of view; balls already on their way carry on.
+ * With reduced motion it starts paused. Scrolling up jolts them: the quicker the scroll, the
+ * higher they jump. So does clicking anywhere in the hero (other than its button), which also
+ * drops a new ball where it was clicked. The cursor acts as a light magnet,
  * dragging balls left or right towards it, never up.
  *
  * It finds what it interacts with by data attributes: `data-ball-origin` (the button),
@@ -668,21 +683,41 @@ export function HomeHeroBall() {
       balls.forEach(draw);
     };
 
-    /** Puts a new ball at the origin; it hangs there until it is set moving. */
-    const addBall = (): Dropped | null => {
+    /**
+     * Puts a new ball at the origin, or `offset` px to the side of it (and `offsetY` px below), or
+     * at `at` (in the hero
+     * frame); it hangs there until it is set moving. `side` sends it that way (-1 left, 1 right);
+     * otherwise either, at random. `speed`, a multiple of the drift setting, fixes how fast;
+     * otherwise it is random.
+     */
+    const addBall = ({
+      offset = 0,
+      offsetY = 0,
+      side,
+      speed,
+      at,
+    }: {
+      offset?: number;
+      offsetY?: number;
+      side?: -1 | 1;
+      speed?: number;
+      at?: { x: number; y: number };
+    } = {}):
+      | Dropped
+      | null => {
       if (cancelled || !button) return null;
       const current = refresh();
       const { sizeMin, sizeMax, drift } = ballSettings.get();
       const low = Math.min(sizeMin, sizeMax);
       const size = low + Math.random() * (Math.max(sizeMin, sizeMax) - low);
       const radius = Math.min(size / 2, current.hero.width / 2);
-      const direction = Math.random() < 0.5 ? -1 : 1;
+      const direction = side ?? (Math.random() < 0.5 ? -1 : 1);
       const slowest = drift * DRIFT_MIN_SHARE;
-      const spawn = spawnPoint(radius);
+      const spawn = at ?? spawnPoint(radius);
       const ball = createBall(
-        spawn.x,
-        spawn.y,
-        direction * (slowest + Math.random() * (drift - slowest)),
+        spawn.x + offset,
+        spawn.y + offsetY,
+        direction * (speed !== undefined ? drift * speed : slowest + Math.random() * (drift - slowest)),
         radius,
       );
       const item = makeItem(ball, radius, "hero", heroLayer);
@@ -754,13 +789,50 @@ export function HomeHeroBall() {
       if (item) later(() => drop(item), DROP_DELAY_MS);
     };
 
+    /**
+     * The first launch: `firstBurst` balls at once, in a row centred under the button, each
+     * drifting away from the middle, the outer ones fastest, so they fan out. They are a little
+     * out of line, each up to `BURST_DROP_RANGE` px lower, and set off one after another.
+     */
+    const launchBurst = () => {
+      const { firstBurst, sizeMin, sizeMax } = ballSettings.get();
+      const count = Math.max(1, Math.round(firstBurst));
+      if (count === 1) return launch();
+      if (launchBlocked() || document.hidden) return;
+      const spacing = Math.max(sizeMin, sizeMax) + BURST_GAP;
+      const middle = (count - 1) / 2;
+      // Each ball sets off a little after the one before, in a random order across the row.
+      const order = Array.from({ length: count }, (_, i) => i).sort(() => Math.random() - 0.5);
+      order.forEach((i, k) => {
+        const offset = (i - middle) * spacing;
+        const out = Math.abs(i - middle) / middle;
+        const speed = BURST_DRIFT_INNER + out * (BURST_DRIFT_OUTER - BURST_DRIFT_INNER);
+        const offsetY = Math.random() * BURST_DROP_RANGE;
+        const delay = k === 0 ? 0 : k * BURST_STAGGER_MS + Math.random() * BURST_STAGGER_MS * 0.5;
+        later(() => {
+          if (cancelled) return;
+          const item = addBall({
+            offset,
+            offsetY,
+            side: offset === 0 ? undefined : offset < 0 ? -1 : 1,
+            speed,
+          });
+          if (item) later(() => drop(item), DROP_DELAY_MS);
+        }, delay);
+      });
+    };
+
     const schedule = () => {
       window.clearInterval(launcher);
       launcher = window.setInterval(launch, ballSettings.get().interval * 1000);
     };
 
+    /** Starts launching: the first time (page load) with a burst, after that one ball. */
+    let launchedBefore = false;
     const start = () => {
-      launch();
+      if (launchedBefore) launch();
+      else launchBurst();
+      launchedBefore = true;
       schedule();
     };
 
@@ -836,8 +908,12 @@ export function HomeHeroBall() {
           start();
         });
         if (ballPlayback.isPlaying()) start();
-        // With reduced motion, show one ball sitting still until play is pressed.
-        else if (reducedMotion) addBall();
+        // With reduced motion, show one ball sitting still until play is pressed. It stands in
+        // for the first launch, so no burst lands on top of it.
+        else if (reducedMotion) {
+          addBall();
+          launchedBefore = true;
+        }
       }, firstBallDelay());
     });
 
@@ -874,13 +950,22 @@ export function HomeHeroBall() {
     };
     window.addEventListener("scroll", onScroll, { passive: true });
 
-    // A click anywhere in the hero throws every ball, like a quick scroll up. Buttons and links
+    // A click anywhere in the hero throws every ball, like a quick scroll up, then drops a new
+    // ball where it was clicked (not inside a letter, where it would be stuck). Buttons and links
     // keep their own job, so the play/pause button doesn't also jolt.
     const onHeroClick = (event: MouseEvent) => {
-      const { clickJolt } = ballSettings.get();
-      if (reducedMotion || !clickJolt) return;
+      if (reducedMotion) return;
       if (event.target instanceof Element && event.target.closest("a, button")) return;
-      dropping().forEach((ball) => joltBall(ball, CLICK_LIFT * clickJolt));
+      const { clickJolt } = ballSettings.get();
+      if (clickJolt) dropping().forEach((ball) => joltBall(ball, CLICK_LIFT * clickJolt));
+      const at = { x: event.clientX, y: event.clientY };
+      if (!isInLetters(at.x, at.y, refresh().hero.letters)) {
+        const item = addBall({ at });
+        if (item) {
+          drop(item);
+          hero?.dispatchEvent(new Event(HERO_BALL_CLICK_EVENT));
+        }
+      }
       wake();
     };
     hero?.addEventListener("click", onHeroClick);

@@ -20,17 +20,27 @@ const LETTERS = [
   { key: "f2", shape: SHAPES.f, width: 266.928, height: 375.2, className: styles.letterF2 },
 ];
 
+/**
+ * How the intro and button move as the page scrolls:
+ * - "hold": they stay where they are (sticky) until the panel is nearly up to them, then scroll
+ *   out ahead of it.
+ * - "parallax": they scroll with the page, each held back a little.
+ */
+const INTRO_MOTION = "hold" as "hold" | "parallax";
+
 /** Experimental home hero, based on Figma "Website 2026" frame `6877:31796`. */
 export function HomeHeroWordmark() {
   return (
-    <section className={styles.hero} aria-label="Introduction">
-      <p className={styles.intro}>
-        This is the studio of Tom Hoffman, a product designer who also builds. I work with
-        founders, small studios and product teams to turn ideas into working products, with
-        the brand, interfaces and design systems to help them grow.
-      </p>
+    <section className={styles.hero} aria-label="Introduction" data-intro-motion={INTRO_MOTION}>
+      <div className={styles.top}>
+        <p className={styles.intro}>
+          This is the studio of Tom Hoffman, a product designer who also builds. I work with
+          founders, small studios and product teams to turn ideas into working products, with
+          the brand, interfaces and design systems to help them grow.
+        </p>
 
-      <HomeHeroBallToggle />
+        <HomeHeroBallToggle />
+      </div>
       <HomeHeroCursor />
       <HomeHeroScroll />
 
