@@ -29,6 +29,21 @@ export type Magnet = {
   strength: number;
 };
 
+/**
+ * The cursor as a solid, round body. Balls can't pass through it: a moving cursor knocks them
+ * aside with its own speed, and a still one is something they bump into and roll off.
+ */
+export type Pusher = {
+  x: number;
+  y: number;
+  /** How fast the cursor is moving, px/s. */
+  vx: number;
+  vy: number;
+  radius: number;
+  /** Share of the cursor's speed it hands on: 1 is all of it. */
+  strength: number;
+};
+
 export type World = {
   /** The ball stays between 0 and this. */
   width: number;
@@ -44,6 +59,8 @@ export type World = {
   bounce: number;
   /** The cursor, drawing balls sideways towards it. Null when there is none or it is switched off. */
   magnet: Magnet | null;
+  /** The cursor, pushing balls out of its way. Null when there is none or it is switched off. */
+  pusher: Pusher | null;
   /** How soft the balls are, 0 to 1. Above 0, a ball wedged in a gap slowly squeezes through. */
   jelly: number;
   /** How fast that squeezing happens, as a multiple of the default. */
@@ -70,12 +87,19 @@ export type Ball = {
   /** Outward normal (from the surface towards the ball) of that hardest bounce. */
   hitNx: number;
   hitNy: number;
-  /** Pulled sideways hard enough by the magnet that it won't settle. */
+  /** Pulled sideways hard enough by the magnet, or held up by the cursor, so it won't settle. */
   pulled: boolean;
+  /**
+   * Dropped from under the cursor: it falls through the cursor until it is clear of it, rather
+   * than being shoved out sideways the moment it appears.
+   */
+  passCursor: boolean;
   /** It squeezed as far as it could without getting through, and won't try again. */
   gaveUp: boolean;
   /** Surfaces touched lately, by outward normal, to tell when it is pinched. */
   contacts: Contact[];
+  /** Other balls touched lately, by outward normal: kept apart so they don't count for jelly. */
+  ballContacts: Contact[];
   /** Gone over the side of the ledge: it now heads for the bottom of the page. */
   fallen: boolean;
   /** Sunk into the open panel: it stays within its inner walls and bounces on its floor. */
@@ -189,16 +213,21 @@ function isInside(x: number, y: number, outline: Point[]): boolean {
   return inside;
 }
 
-/** Notes a surface the ball is touching, by its outward normal. */
-function touch(ball: Ball, nx: number, ny: number) {
-  const same = ball.contacts.find((c) => c.nx * nx + c.ny * ny > 0.98);
+/** Notes a contact by its outward normal, updating one in much the same direction. */
+function note(contacts: Contact[], nx: number, ny: number) {
+  const same = contacts.find((c) => c.nx * nx + c.ny * ny > 0.98);
   if (same) {
     same.nx = nx;
     same.ny = ny;
     same.age = 0;
-  } else if (ball.contacts.length < 12) {
-    ball.contacts.push({ nx, ny, age: 0 });
+  } else if (contacts.length < 12) {
+    contacts.push({ nx, ny, age: 0 });
   }
+}
+
+/** Notes a surface the ball is touching, by its outward normal. */
+function touch(ball: Ball, nx: number, ny: number) {
+  note(ball.contacts, nx, ny);
 }
 
 /** A resting ball only touches a surface on some steps, so contacts are remembered briefly. */
@@ -206,7 +235,9 @@ const CONTACT_MEMORY = 0.06;
 
 function ageContacts(ball: Ball, dt: number) {
   for (const contact of ball.contacts) contact.age += dt;
+  for (const contact of ball.ballContacts) contact.age += dt;
   ball.contacts = ball.contacts.filter((contact) => contact.age <= CONTACT_MEMORY);
+  ball.ballContacts = ball.ballContacts.filter((contact) => contact.age <= CONTACT_MEMORY);
 }
 
 /** Pushes the ball out of a closed outline and bounces it. Returns whether they touched. */
@@ -278,11 +309,13 @@ export function createBall(x: number, y: number, vx: number, radius: number): Ba
     squeezeAngle: 0,
     gaveUp: false,
     pulled: false,
+    passCursor: false,
     hits: 0,
     hitSpeed: 0,
     hitNx: 0,
     hitNy: -1,
     contacts: [],
+    ballContacts: [],
     fallen: false,
     inside: false,
     asleep: false,
@@ -383,6 +416,42 @@ export function joltBall(ball: Ball, lift: number) {
   ball.rest = { x: ball.x, y: ball.y, time: 0 };
 }
 
+/* ---------------------------------------------------------------------------
+ * Toppling: a ball balanced on a single ball rolls off, as a real one would. Only something
+ * else holding it, such as the ground, a letter, or a second ball or wall on the other side,
+ * lets it stay. Without this, balls dropping one by one through the same gap build a tower.
+ * ------------------------------------------------------------------------- */
+
+/** A contact whose normal points up at least this much is holding the ball up. */
+const SUPPORT_LIFT = 0.3;
+/** A ball on top of another rolls off it with no grip, bouncing as it would on any ball. */
+const ON_TOP: Material = { bounce: 0.4, rolling: 0 };
+/** Resting this close to dead centre on a ball (the normal's upward part), it is nudged off. */
+const DEAD_CENTRE = 0.995;
+/** The nudge: a sideways speed, px/s, just enough to break the balance. */
+const TOPPLE_NUDGE = 12;
+
+/**
+ * Whether the ball is held where it is by more than one ball beneath it: standing on the ground
+ * or a letter, or wedged between contacts on opposite sides.
+ */
+function heldUp(ball: Ball): boolean {
+  if (ball.contacts.some((c) => c.ny < -SUPPORT_LIFT)) return true;
+  const all = [...ball.contacts, ...ball.ballContacts];
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      if (all[i].nx * all[j].nx < 0) return true;
+    }
+  }
+  return false;
+}
+
+/** The ball it sits on top of, when that is all that holds it up: its contact normal, or null. */
+function balancedOn(ball: Ball): Contact | null {
+  if (heldUp(ball)) return null;
+  return ball.ballContacts.find((c) => c.ny < -SUPPORT_LIFT) ?? null;
+}
+
 /** Separates two touching balls of equal weight and shares their speed. */
 function collideBalls(a: Ball, b: Ball, balls: Ball[], dt: number) {
   if (a.asleep && b.asleep) return;
@@ -401,12 +470,16 @@ function collideBalls(a: Ball, b: Ball, balls: Ball[], dt: number) {
     if (impact < WAKE_SPEED) {
       other.x = sleeper.x + side * nx * reach;
       other.y = sleeper.y + side * ny * reach;
-      respond(other, side * nx, side * ny, ON_BALL, dt);
+      note(other.ballContacts, side * nx, side * ny);
+      // The grip that lets balls pile only holds a ball with more than this one beneath it.
+      respond(other, side * nx, side * ny, heldUp(other) ? ON_BALL : ON_TOP, dt);
       return;
     }
     wakeBall(sleeper, balls);
   }
 
+  note(a.ballContacts, -nx, -ny);
+  note(b.ballContacts, nx, ny);
   const push = (reach - distance) / 2;
   a.x -= nx * push;
   a.y -= ny * push;
@@ -451,6 +524,10 @@ export function stepBalls(balls: Ball[], world: World, dt: number): boolean {
   for (const ball of balls) {
     if (ball.asleep) continue;
     const squeezing = updateSqueeze(ball, world, dt);
+    const balanced = balancedOn(ball);
+    if (balanced && -balanced.ny > DEAD_CENTRE && Math.abs(ball.vx) < TOPPLE_NUDGE) {
+      ball.vx += (Math.random() < 0.5 ? -1 : 1) * TOPPLE_NUDGE;
+    }
     const { rest } = ball;
     if (Math.hypot(ball.x - rest.x, ball.y - rest.y) > SLEEP_DISTANCE) {
       ball.rest = { x: ball.x, y: ball.y, time: 0 };
@@ -458,7 +535,7 @@ export function stepBalls(balls: Ball[], world: World, dt: number): boolean {
       rest.time += dt;
     }
     // A ball still squeezing through a gap moves too slowly to count as moving, but isn't at rest.
-    if (ball.rest.time >= SLEEP_SECONDS && !squeezing && !ball.pulled) {
+    if (ball.rest.time >= SLEEP_SECONDS && !squeezing && !ball.pulled && !balanced) {
       ball.asleep = true;
       ball.vx = 0;
       ball.vy = 0;
@@ -502,6 +579,57 @@ function attract(ball: Ball, magnet: Magnet | null, dt: number) {
   ball.vx *= Math.max(0, 1 - MAGNET_DRAG * field * dt);
 }
 
+/* ---------------------------------------------------------------------------
+ * Pusher: the cursor is a solid round body. A ball it touches is moved out of it and takes on
+ * the cursor's speed where they meet, so a quick swipe throws balls and a slow one nudges them.
+ * ------------------------------------------------------------------------- */
+
+/** Share of the closing speed a ball bounces off the cursor with. */
+const CURSOR_BOUNCE = 0.15;
+/** Fastest the cursor counts as moving, px/s, so a flick can't fire a ball off at any speed. */
+const MAX_CURSOR_SPEED = 1800;
+
+/** Whether a ball overlaps the cursor, or is within `margin` of it. */
+export function touchesPusher(ball: Ball, pusher: Pusher | null, margin = 0): boolean {
+  if (!pusher) return false;
+  return Math.hypot(ball.x - pusher.x, ball.y - pusher.y) < ball.radius + pusher.radius + margin;
+}
+
+function pushAway(ball: Ball, pusher: Pusher | null) {
+  if (!pusher) return;
+  const dx = ball.x - pusher.x;
+  const dy = ball.y - pusher.y;
+  const distance = Math.hypot(dx, dy);
+  const reach = ball.radius + pusher.radius;
+  if (distance >= reach) {
+    ball.passCursor = false;
+    return;
+  }
+  if (ball.passCursor) return;
+
+  // Out from the cursor's centre; straight up when right on it.
+  const nx = distance ? dx / distance : 0;
+  const ny = distance ? dy / distance : -1;
+  ball.x = pusher.x + nx * reach;
+  ball.y = pusher.y + ny * reach;
+  ball.pulled = true;
+
+  let pvx = pusher.vx * pusher.strength;
+  let pvy = pusher.vy * pusher.strength;
+  const cursorSpeed = Math.hypot(pvx, pvy);
+  if (cursorSpeed > MAX_CURSOR_SPEED) {
+    pvx *= MAX_CURSOR_SPEED / cursorSpeed;
+    pvy *= MAX_CURSOR_SPEED / cursorSpeed;
+  }
+  // The cursor doesn't give way, so the ball alone takes the whole of the collision.
+  const closing = (ball.vx - pvx) * nx + (ball.vy - pvy) * ny;
+  if (closing >= 0) return;
+  const bounce = -closing > REST_SPEED ? bounceOf(CURSOR_BOUNCE) : 0;
+  if (bounce) noteHit(ball, nx, ny, -closing);
+  ball.vx -= (1 + bounce) * closing * nx;
+  ball.vy -= (1 + bounce) * closing * ny;
+}
+
 /** Moves one ball by `dt` (no more than `MAX_STEP`) and bounces it off the page. */
 function stepBall(ball: Ball, world: World, dt: number) {
   const { radius } = ball;
@@ -516,6 +644,9 @@ function stepBall(ball: Ball, world: World, dt: number) {
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
 
+  // Before the letters and walls, so they have the last word: the cursor can't shove a ball
+  // into a letter or off the page.
+  pushAway(ball, world.pusher);
   for (const letter of world.letters) collide(ball, letter, LETTER, dt);
 
   const { ledge } = world;

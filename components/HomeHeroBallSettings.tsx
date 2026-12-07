@@ -5,6 +5,7 @@ import {
   BALL_SETTING_GROUPS,
   DEFAULT_BALL_SETTINGS,
   ballSettings,
+  defaultBallSettings,
 } from "@/lib/ballSettings";
 import styles from "./HomeHeroBallSettings.module.css";
 
@@ -99,7 +100,7 @@ export function HomeHeroBallSettings() {
             <button
               type="button"
               className={styles.button}
-              onClick={() => ballSettings.set(DEFAULT_BALL_SETTINGS)}
+              onClick={() => ballSettings.set(defaultBallSettings())}
             >
               Reset
             </button>

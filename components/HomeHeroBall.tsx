@@ -11,6 +11,7 @@ import {
   joltBall,
   LETTER_SHAPES,
   magnetField,
+  touchesPusher,
   MAX_STEP,
   placeLetter,
   stepBalls,
@@ -56,7 +57,7 @@ const BURST_DRIFT_OUTER = 2.2;
 /** The first launch's balls start up to this many px lower than the usual spot, at random. */
 const BURST_DROP_RANGE = 18;
 /** Roughly the time between one ball of the first launch setting off and the next, ms. */
-const BURST_STAGGER_MS = 90;
+const BURST_STAGGER_MS = 220;
 /** The slowest sideways drift a ball starts with, as a share of the fastest (the setting). */
 const DRIFT_MIN_SHARE = 0.58;
 /**
@@ -66,6 +67,10 @@ const DRIFT_MIN_SHARE = 0.58;
 const SCROLL_JOLT = { share: 0.22, min: 200, max: 5000, step: 150 };
 /** How hard a click on the hero throws the balls, px/s: about a quick flick of the scroll wheel. */
 const CLICK_LIFT = 500;
+/** How hard the big jump throws every ball, px/s, at a strength of 1. Speeds are capped at 900. */
+const BIG_JUMP_LIFT = 1000;
+/** Only balls within this distance of a click are thrown, px. */
+const CLICK_JOLT_RADIUS = 100;
 /** Scroll events closer together than this belong to the same gesture. */
 const GESTURE_GAP_MS = 150;
 /** The stretch of scrolling the speed is measured over. */
@@ -147,8 +152,9 @@ type Dropped = {
  * them, and not while the hero is scrolled out of view; balls already on their way carry on.
  * With reduced motion it starts paused. Scrolling up jolts them: the quicker the scroll, the
  * higher they jump. So does clicking anywhere in the hero (other than its button), which also
- * drops a new ball where it was clicked. The cursor acts as a light magnet,
- * dragging balls left or right towards it, never up.
+ * drops a new ball where it was clicked. The cursor is solid: balls can't pass through it, and
+ * it knocks aside the ones it runs into (the "Push" setting). It can also act as a light magnet
+ * (off by default: the "Magnet pull" setting), dragging balls left or right towards it, never up.
  *
  * It finds what it interacts with by data attributes: `data-ball-origin` (the button),
  * `data-ball-letter` (a key of `LETTER_SHAPES`) and `data-ball-ledge`. Size, frequency, gravity
@@ -171,6 +177,14 @@ export function HomeHeroBall() {
     const balls: Dropped[] = [];
     /** The mouse, in viewport coordinates. Null when it is outside the page or this is touch. */
     let pointer: { x: number; y: number } | null = null;
+    /**
+     * Where the mouse was at the last animation frame, so each frame can sweep the cursor from
+     * there to where it is now: a quick swipe then hits the balls along its path, instead of
+     * jumping over them.
+     */
+    let pointerFrom: { x: number; y: number } | null = null;
+    /** How fast the mouse moved over the last frame, px/s. */
+    let cursorVelocity = { x: 0, y: 0 };
     let world: Worlds | null = null;
     let frame = 0;
     let previousTime = 0;
@@ -215,6 +229,17 @@ export function HomeHeroBall() {
         pointer && !reducedMotion && settings.magnet > 0
           ? { x, y, reach: settings.magnetReach, strength: settings.magnet }
           : null;
+      const pusher = (x: number, y: number) =>
+        pointer && !reducedMotion && settings.cursorPush > 0
+          ? {
+              x,
+              y,
+              vx: cursorVelocity.x,
+              vy: cursorVelocity.y,
+              radius: settings.cursorSize / 2,
+              strength: settings.cursorPush,
+            }
+          : null;
       const shared = {
         width: document.documentElement.clientWidth,
         gravity: settings.gravity,
@@ -230,6 +255,7 @@ export function HomeHeroBall() {
           // Nothing catches a ball here: it passes on to the page frame before it gets that far.
           floor: 1e7,
           magnet: pointer ? magnet(pointer.x, pointer.y) : null,
+          pusher: pointer ? pusher(pointer.x, pointer.y) : null,
         },
         page: {
           ...shared,
@@ -252,6 +278,7 @@ export function HomeHeroBall() {
           // The body, not the scroll height, which the balls themselves could stretch.
           floor: document.body.getBoundingClientRect().bottom - origin.top,
           magnet: pointer ? magnet(pointer.x - origin.left, pointer.y - origin.top) : null,
+          pusher: pointer ? pusher(pointer.x - origin.left, pointer.y - origin.top) : null,
         },
       };
     };
@@ -546,18 +573,35 @@ export function HomeHeroBall() {
 
     const tick = (time: number) => {
       frame = 0;
-      const current = refresh();
-      // Where the page is scrolled to: the page frame's origin in the viewport.
-      const pageTop = layer.getBoundingClientRect().top;
       // Capped so a stalled or background tab doesn't make the balls jump.
       const elapsed = Math.min(0.05, previousTime ? (time - previousTime) / 1000 : 1 / 60);
-      let remaining = Math.min(elapsed, previousTime ? elapsed : MAX_STEP);
+      const from = pointerFrom ?? pointer;
+      const to = pointer;
+      cursorVelocity =
+        from && to ? { x: (to.x - from.x) / elapsed, y: (to.y - from.y) / elapsed } : { x: 0, y: 0 };
+      pointerFrom = pointer;
+      const current = refresh();
+      // Where the page is scrolled to: the page frame's origin in the viewport.
+      const origin = layer.getBoundingClientRect();
+      const pageTop = origin.top;
+      const total = Math.min(elapsed, previousTime ? elapsed : MAX_STEP);
+      let remaining = total;
       previousTime = time;
 
       let awake = balls.some((item) => item.moving && !item.ball.asleep);
       while (awake && remaining > 0) {
         const dt = Math.min(MAX_STEP, remaining);
         remaining -= dt;
+        // The cursor, partway along its path over this frame.
+        if (from && to) {
+          const share = 1 - remaining / total;
+          const x = from.x + (to.x - from.x) * share;
+          const y = from.y + (to.y - from.y) * share;
+          if (current.hero.pusher) Object.assign(current.hero.pusher, { x, y });
+          if (current.page.pusher) {
+            Object.assign(current.page.pusher, { x: x - origin.left, y: y - origin.top });
+          }
+        }
         // Each frame's balls move in their own world. Balls reaching the panel pass across.
         const heroAwake = stepBalls(inFrame("hero"), current.hero, dt);
         landOnPanel(current.page, pageTop);
@@ -565,16 +609,39 @@ export function HomeHeroBall() {
         awake = heroAwake || pageAwake;
       }
       clearLost();
+      if (bigJumpIfSettled()) awake = true;
       // A ball that has just landed is still easing back after the physics has stopped.
       const easing = springs(elapsed);
       balls.forEach(draw);
       if (awake || easing) frame = window.requestAnimationFrame(tick);
     };
 
+    /** Balls added since the last big jump: the next waits until this many more have come. */
+    let addedSinceBigJump = 0;
+
+    /**
+     * Once enough balls have settled, every ball is thrown up at once to shake the pile loose.
+     * The next big jump waits until as many new balls again have come in, so it doesn't repeat
+     * each time the same pile comes to rest.
+     */
+    const bigJumpIfSettled = (): boolean => {
+      const { bigJumpAfter, bigJump } = ballSettings.get();
+      if (reducedMotion || bigJumpAfter <= 0 || bigJump <= 0 || addedSinceBigJump < bigJumpAfter) {
+        return false;
+      }
+      const settled = balls.filter((item) => item.moving && item.ball.asleep).length;
+      if (settled < bigJumpAfter) return false;
+      addedSinceBigJump = 0;
+      dropping().forEach((ball) => joltBall(ball, BIG_JUMP_LIFT * bigJump));
+      return true;
+    };
+
     /** Restarts the loop if any ball has somewhere to go. */
     const wake = () => {
       if (frame || !dropping().some((ball) => !ball.asleep)) return;
       previousTime = 0;
+      // Where the mouse wandered while nothing moved is no swipe.
+      pointerFrom = pointer;
       frame = window.requestAnimationFrame(tick);
     };
 
@@ -722,6 +789,7 @@ export function HomeHeroBall() {
       );
       const item = makeItem(ball, radius, "hero", heroLayer);
       balls.push(item);
+      addedSinceBigJump++;
       trim();
       draw(item);
       return item;
@@ -850,9 +918,14 @@ export function HomeHeroBall() {
       if (next.organic !== applied.organic) balls.forEach(draw);
       if (next.mixed !== applied.mixed) balls.forEach((item) => colourBall(item.element, next.mixed));
       if (next.maxBalls < applied.maxBalls) trim();
-      if (next.magnet !== applied.magnet || next.magnetReach !== applied.magnetReach) {
-        // Next tick's world has the new magnet; wake what it now reaches.
-        window.requestAnimationFrame(wakeNearCursor);
+      if (
+        next.magnet !== applied.magnet ||
+        next.magnetReach !== applied.magnetReach ||
+        next.cursorPush !== applied.cursorPush ||
+        next.cursorSize !== applied.cursorSize
+      ) {
+        // Next tick's world has the new cursor; wake what it now reaches.
+        window.requestAnimationFrame(() => wakeNearCursor());
       }
       // Sleeping balls are woken to try the new softness: a stuck one may now squeeze through.
       if (next.jelly !== applied.jelly || next.jellySpeed !== applied.jellySpeed) {
@@ -950,18 +1023,31 @@ export function HomeHeroBall() {
     };
     window.addEventListener("scroll", onScroll, { passive: true });
 
-    // A click anywhere in the hero throws every ball, like a quick scroll up, then drops a new
+    // A click anywhere in the hero throws the balls near it, like a quick scroll up, then drops a new
     // ball where it was clicked (not inside a letter, where it would be stuck). Buttons and links
     // keep their own job, so the play/pause button doesn't also jolt.
     const onHeroClick = (event: MouseEvent) => {
       if (reducedMotion) return;
       if (event.target instanceof Element && event.target.closest("a, button")) return;
       const { clickJolt } = ballSettings.get();
-      if (clickJolt) dropping().forEach((ball) => joltBall(ball, CLICK_LIFT * clickJolt));
       const at = { x: event.clientX, y: event.clientY };
+      if (clickJolt) {
+        // Page balls are in the page layer's coordinates, so the click is moved into them.
+        const origin = layer.getBoundingClientRect();
+        for (const { ball, frame: where, moving } of balls) {
+          if (!moving) continue;
+          const x = where === "page" ? at.x - origin.left : at.x;
+          const y = where === "page" ? at.y - origin.top : at.y;
+          if (Math.hypot(ball.x - x, ball.y - y) <= CLICK_JOLT_RADIUS) joltBall(ball, CLICK_LIFT * clickJolt);
+        }
+      }
       if (!isInLetters(at.x, at.y, refresh().hero.letters)) {
         const item = addBall({ at });
         if (item) {
+          item.ball.passCursor = true;
+          // No sweep up to the click this frame: from behind, it would clear the new ball and
+          // then run into it.
+          pointerFrom = pointer;
           drop(item);
           hero?.dispatchEvent(new Event(HERO_BALL_CLICK_EVENT));
         }
@@ -970,23 +1056,43 @@ export function HomeHeroBall() {
     };
     hero?.addEventListener("click", onHeroClick);
 
-    // The cursor draws balls in. Balls at rest in its field are woken, as it moves or the page
-    // scrolls under it; ones it can't shift settle again.
-    const wakeNearCursor = () => {
+    // The cursor draws balls in and pushes them aside. Balls at rest in its field, or in its way
+    // since it last moved, are woken, as it moves or the page scrolls under it; ones it can't
+    // shift settle again.
+    const wakeNearCursor = (passed: { x: number; y: number } | null = null) => {
       const current = refresh();
+      const origin = layer.getBoundingClientRect();
       for (const { ball, frame: where } of balls) {
-        const { magnet } = current[where];
-        if (magnet && ball.asleep && magnetField(ball, magnet) > 0) wakeBall(ball, dropping());
+        if (!ball.asleep) continue;
+        const { magnet, pusher } = current[where];
+        if (magnet && magnetField(ball, magnet) > 0) {
+          wakeBall(ball, dropping());
+          continue;
+        }
+        if (!pusher) continue;
+        // The nearest point to the ball on the cursor's path, in this frame's coordinates.
+        const shift = where === "page" ? { x: origin.left, y: origin.top } : { x: 0, y: 0 };
+        const start = passed ? { x: passed.x - shift.x, y: passed.y - shift.y } : pusher;
+        const dx = pusher.x - start.x;
+        const dy = pusher.y - start.y;
+        const length = dx * dx + dy * dy;
+        const t = length
+          ? Math.max(0, Math.min(1, ((ball.x - start.x) * dx + (ball.y - start.y) * dy) / length))
+          : 0;
+        const near = { ...pusher, x: start.x + dx * t, y: start.y + dy * t };
+        if (touchesPusher(ball, near, 1)) wakeBall(ball, dropping());
       }
       wake();
     };
+    const wakeAtCursor = () => wakeNearCursor();
     const onPointerMove = (event: PointerEvent) => {
       if (event.pointerType === "touch") {
         pointer = null;
         return;
       }
+      const passed = pointer;
       pointer = { x: event.clientX, y: event.clientY };
-      wakeNearCursor();
+      wakeNearCursor(passed);
     };
     const onPointerLeave = () => {
       pointer = null;
@@ -994,7 +1100,7 @@ export function HomeHeroBall() {
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     document.documentElement.addEventListener("pointerleave", onPointerLeave);
-    window.addEventListener("scroll", wakeNearCursor, { passive: true });
+    window.addEventListener("scroll", wakeAtCursor, { passive: true });
 
     // The body too: the page bottom moves as images and sections below load.
     const resizeObserver = new ResizeObserver(relayout);
@@ -1015,7 +1121,7 @@ export function HomeHeroBall() {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("scroll", syncVisibility);
       window.removeEventListener("scroll", scoopOnScroll);
-      window.removeEventListener("scroll", wakeNearCursor);
+      window.removeEventListener("scroll", wakeAtCursor);
       window.removeEventListener("pointermove", onPointerMove);
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);
       hero?.removeEventListener("click", onHeroClick);

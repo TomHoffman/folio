@@ -32,8 +32,16 @@ export type BallSettings = {
   scrollJolt: number;
   /** Multiplies how hard clicking the hero throws the balls. */
   clickJolt: number;
+  /** Once this many balls have settled, they are all thrown up in one big jump: 0 is off. */
+  bigJumpAfter: number;
+  /** How hard the big jump throws them. */
+  bigJump: number;
   /** How hard every other ball hops when a new ball first bounces: 0 is off. */
   landingJump: number;
+  /** How much of its speed the cursor hands on to balls it runs into: 0 is off, balls pass through. */
+  cursorPush: number;
+  /** Diameter of the solid area round the cursor that balls can't pass through, px. */
+  cursorSize: number;
   /** How strongly the cursor drags balls sideways towards it: 0 is off. */
   magnet: number;
   /** How far from the cursor it reaches, px. */
@@ -60,11 +68,32 @@ export const DEFAULT_BALL_SETTINGS: BallSettings = {
   scrollJolt: 1,
   clickJolt: 1,
   landingJump: 0,
-  magnet: 0.7,
+  bigJumpAfter: 50,
+  bigJump: 1,
+  cursorPush: 0.5,
+  cursorSize: 16,
+  magnet: 0,
   magnetReach: 220,
-  jelly: 0,
+  jelly: 1,
   jellySpeed: 1,
 };
+
+/** Screens narrower than this count as mobile, px. */
+const MOBILE_WIDTH = 768;
+
+/** What changes from `DEFAULT_BALL_SETTINGS` on a mobile screen. */
+const MOBILE_BALL_SETTINGS: Partial<BallSettings> = {
+  sizeMin: 8,
+  sizeMax: 8,
+};
+
+/** The defaults for this screen: smaller balls on mobile. The desktop ones on the server. */
+export function defaultBallSettings(): BallSettings {
+  const mobile =
+    typeof window !== "undefined" &&
+    window.matchMedia(`(max-width: ${MOBILE_WIDTH - 1}px)`).matches;
+  return mobile ? { ...DEFAULT_BALL_SETTINGS, ...MOBILE_BALL_SETTINGS } : DEFAULT_BALL_SETTINGS;
+}
 
 type NumberKey = Exclude<keyof BallSettings, "colour" | "mixed" | "organic">;
 
@@ -97,13 +126,17 @@ export const BALL_SETTING_GROUPS: { title: string; controls: BallSettingControl[
       { key: "scrollJolt", label: "Scroll up jolt", min: 0, max: 3, step: 0.1 },
       { key: "clickJolt", label: "Click jump", min: 0, max: 3, step: 0.1 },
       { key: "landingJump", label: "Hop when a new ball lands", min: 0, max: 3, step: 0.1 },
+      { key: "bigJumpAfter", label: "Big jump after this many settle (0 is off)", min: 0, max: 300, step: 5 },
+      { key: "bigJump", label: "Big jump strength", min: 0.2, max: 3, step: 0.1 },
     ],
   },
   {
-    title: "Cursor magnet",
+    title: "Cursor",
     controls: [
-      { key: "magnet", label: "Pull (0 is off)", min: 0, max: 3, step: 0.1 },
-      { key: "magnetReach", label: "Reach (px)", min: 60, max: 600, step: 10 },
+      { key: "cursorPush", label: "Push (0 is off)", min: 0, max: 3, step: 0.1 },
+      { key: "cursorSize", label: "Push size (px)", min: 4, max: 120, step: 2 },
+      { key: "magnet", label: "Magnet pull (0 is off)", min: 0, max: 3, step: 0.1 },
+      { key: "magnetReach", label: "Magnet reach (px)", min: 60, max: 600, step: 10 },
     ],
   },
   {
@@ -115,7 +148,8 @@ export const BALL_SETTING_GROUPS: { title: string; controls: BallSettingControl[
   },
 ];
 
-let settings = DEFAULT_BALL_SETTINGS;
+// Set for the screen when the page loads; turning a phone or resizing afterwards keeps it.
+let settings = defaultBallSettings();
 const listeners = new Set<() => void>();
 const clearers = new Set<() => void>();
 
