@@ -5,6 +5,7 @@ import { ballPlayback } from "@/lib/ballPlayback";
 import { BALL_PALETTE, ballSettings } from "@/lib/ballSettings";
 import { ballOutline, ballShape } from "@/lib/ballShape";
 import {
+  CONTAINER_INSET,
   createBall,
   joltBall,
   LETTER_SHAPES,
@@ -23,13 +24,21 @@ const LEDGE_RADIUS = 24;
 /** Gap between a button and a ball appearing below it (not used when balls start inside it). */
 const SPAWN_GAP = 20;
 /**
- * When the wordmark's fill has finished wiping in, from the first paint: the wipe's 0.5s hold
- * plus its 1.2s run in `HomeHeroWordmark.module.css`. The first ball is timed to reach the
+ * When the wordmark's fill has finished wiping in, from the first paint: the wipe's 0.2s hold
+ * plus its 0.6s run in `HomeHeroWordmark.module.css`. The first ball is timed to reach the
  * letters then.
  */
-const WIPE_END_MS = 1700;
+const WIPE_END_MS = 800;
+/** The panel opens, and balls sink in, once its top is within this share of the screen's top. */
+const OPEN_AT = 0.15;
 /** Fewest pixels between the button and the panel's top for a new ball to be launched. */
 const LAUNCH_ROOM = 120;
+/**
+ * Balls in the container when the page loads (switched off for now; 50 was tried), and the most
+ * seconds of physics to settle them.
+ */
+const CONTAINER_BALLS = 0;
+const SEED_SECONDS = 6;
 /** Pause between a ball appearing and dropping. */
 const DROP_DELAY_MS = 80;
 /** The slowest sideways drift a ball starts with, as a share of the fastest (the setting). */
@@ -215,6 +224,8 @@ export function HomeHeroBall() {
                 top: box.top,
                 bottom: box.top + box.height,
                 radius: LEDGE_RADIUS,
+                // Once the panel is nearly at the top of the screen, balls sink in.
+                open: box.top + origin.top <= window.innerHeight * OPEN_AT,
               }
             : null,
           // The body, not the scroll height, which the balls themselves could stretch.
@@ -340,13 +351,25 @@ export function HomeHeroBall() {
             ball.rest.time = 0;
           }
           if (!ball.asleep || where === "hero") continue;
-          const shift = ball.fallen
-            ? now.floor - before.floor
-            : now.ledge && before.ledge
-              ? now.ledge.top - before.ledge.top
-              : 0;
+          const shift =
+            ball.inside && now.ledge && before.ledge
+              ? now.ledge.bottom - before.ledge.bottom
+              : ball.fallen
+                ? now.floor - before.floor
+                : now.ledge && before.ledge
+                  ? now.ledge.top - before.ledge.top
+                  : 0;
           ball.y += shift;
           ball.rest.y += shift;
+        }
+      }
+      // The panel has just opened: balls resting on it wake, and fall in.
+      if (world && next.page.ledge?.open && !world.page.ledge?.open) {
+        for (const { ball, frame: where } of balls) {
+          if (where === "page" && !ball.inside) {
+            ball.asleep = false;
+            ball.rest.time = 0;
+          }
         }
       }
       world = next;
@@ -469,10 +492,23 @@ export function HomeHeroBall() {
       }
     };
 
-    /** Scrolling moves the panel, so balls in the hero may have just been reached by it. */
+    /** Whether launching was blocked at the last scroll, to see when it stops being. */
+    let launchWasBlocked = false;
+
+    /**
+     * Scrolling moves the panel, so balls in the hero may have just been reached by it. And when
+     * scrolling back up brings the button back into play, a ball launches at once rather than
+     * waiting for the next tick of the timer.
+     */
     const scoopOnScroll = () => {
       const current = refresh();
       landOnPanel(current.page, layer.getBoundingClientRect().top);
+      const blocked = launchBlocked();
+      if (launchWasBlocked && !blocked && launcher && ballPlayback.isPlaying()) {
+        launch();
+        schedule();
+      }
+      launchWasBlocked = blocked;
       wake();
     };
 
@@ -550,6 +586,82 @@ export function HomeHeroBall() {
       }
     };
 
+    /** A ball's element, in the given layer, and the record that goes with it. */
+    const makeItem = (ball: Ball, radius: number, where: Frame, parent: HTMLElement): Dropped => {
+      const element = document.createElement("span");
+      element.className = styles.ball;
+      element.style.width = element.style.height = `${radius * 2}px`;
+      colourBall(element, ballSettings.get().mixed);
+      parent.appendChild(element);
+      return {
+        ball,
+        element,
+        frame: where,
+        moving: false,
+        squash: 0,
+        squashRate: 0,
+        squashNx: 0,
+        squashNy: -1,
+        hitsSeen: 0,
+        landed: false,
+        ripple3: 0,
+        ripple4: 0,
+        rippleRate3: 0,
+        rippleRate4: 0,
+        blob: false,
+        drawn: "",
+        outline: null,
+        drawnAt: 0,
+      };
+    };
+
+    /**
+     * Fills the container with balls before anything is on screen. They are dropped in, run
+     * through the physics out of sight until they have settled into a pile on its floor, and
+     * start asleep there.
+     */
+    const seedContainer = () => {
+      const ledge = refresh().page.ledge;
+      if (cancelled || !ledge || CONTAINER_BALLS <= 0) return;
+      const { sizeMin, sizeMax } = ballSettings.get();
+      const low = Math.min(sizeMin, sizeMax);
+      const high = Math.max(sizeMin, sizeMax);
+      const seeded: Dropped[] = [];
+      for (let i = 0; i < CONTAINER_BALLS; i++) {
+        const radius = (low + Math.random() * (high - low)) / 2;
+        const left = ledge.left + CONTAINER_INSET + radius;
+        const right = ledge.right - CONTAINER_INSET - radius;
+        const floor = ledge.bottom - CONTAINER_INSET;
+        const ball = createBall(
+          left + Math.random() * Math.max(0, right - left),
+          floor - radius - Math.random() * 160,
+          0,
+          radius,
+        );
+        ball.inside = true;
+        ball.fallen = true;
+        const item = makeItem(ball, radius, "page", layer);
+        item.moving = true;
+        seeded.push(item);
+        balls.push(item);
+      }
+      const group = seeded.map((item) => item.ball);
+      for (let step = 0; step < SEED_SECONDS / MAX_STEP; step++) {
+        if (!stepBalls(group, world!.page, MAX_STEP)) break;
+      }
+      for (const item of seeded) {
+        const { ball } = item;
+        // Settled, and its bounces on the way down aren't drawn as squashes.
+        ball.asleep = true;
+        ball.vx = ball.vy = 0;
+        ball.rest = { x: ball.x, y: ball.y, time: 0 };
+        ball.hitSpeed = 0;
+        item.hitsSeen = ball.hits;
+        item.landed = true;
+      }
+      balls.forEach(draw);
+    };
+
     /** Puts a new ball at the origin; it hangs there until it is set moving. */
     const addBall = (): Dropped | null => {
       if (cancelled || !button) return null;
@@ -567,31 +679,7 @@ export function HomeHeroBall() {
         direction * (slowest + Math.random() * (drift - slowest)),
         radius,
       );
-      const element = document.createElement("span");
-      element.className = styles.ball;
-      element.style.width = element.style.height = `${radius * 2}px`;
-      colourBall(element, ballSettings.get().mixed);
-      heroLayer.appendChild(element);
-      const item: Dropped = {
-        ball,
-        element,
-        frame: "hero",
-        moving: false,
-        squash: 0,
-        squashRate: 0,
-        squashNx: 0,
-        squashNy: -1,
-        hitsSeen: 0,
-        landed: false,
-        ripple3: 0,
-        ripple4: 0,
-        rippleRate3: 0,
-        rippleRate4: 0,
-        blob: false,
-        drawn: "",
-        outline: null,
-        drawnAt: 0,
-      };
+      const item = makeItem(ball, radius, "hero", heroLayer);
       balls.push(item);
       trim();
       draw(item);
@@ -730,6 +818,7 @@ export function HomeHeroBall() {
     // Wait for fonts, so the button is where it will stay.
     document.fonts.ready.then(() => {
       if (cancelled) return;
+      seedContainer();
       later(() => {
         unsubscribe = ballPlayback.subscribe(() => {
           if (!ballPlayback.isPlaying()) {

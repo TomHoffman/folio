@@ -38,8 +38,16 @@
   --hero-letter-fill: #fff;
 }
 
+/*
+ * Parallax: as the page scrolls, the intro and the button are each held back a little (they
+ * move down by a share of the scroll), the button more than the text, so they drift apart as
+ * they scroll out. `--hero-scroll` is the scroll distance, set by `HomeHeroScroll`.
+ */
 .intro {
+  --parallax: 0.12;
+
   box-sizing: content-box;
+  transform: translateY(calc(var(--hero-scroll, 0) * var(--parallax) * 1px));
   max-width: 634px;
   margin: 0;
   padding: 0 1.5rem;
@@ -51,6 +59,8 @@
 }
 
 .more {
+  --parallax: 0.25;
+  transform: translateY(calc(var(--hero-scroll, 0) * var(--parallax) * 1px));
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -77,7 +87,7 @@
 /*
  * On page load the letters start as outlines (no fill, a stroke) and the fills are wiped in
  * from the bottom up, all together, with a gentle ease in and out. The outlines stay, and the
- * fills fade out again as the page scrolls (`HomeHeroFillFade`). The balls are timed to reach
+ * fills fade out again as the page scrolls (`HomeHeroScroll`). The balls are timed to reach
  * the letters as the wipe finishes (`WIPE_END_MS`).
  *
  * `--wordmark-wipe` is the wipe's progress, 0 to 1.
@@ -98,10 +108,14 @@
   }
 }
 
-/* The outline stays: it is all that is left once the fill has faded out on scroll. */
+/*
+ * The outline stays once the fill has faded out on scroll, then fades itself
+ * (`HomeHeroScroll` sets `--wordmark-stroke`), so it can't be seen further down the page.
+ */
 .outline {
   fill: none;
   stroke: var(--hero-button-border);
+  stroke-opacity: var(--wordmark-stroke, 1);
   stroke-width: 1.5px;
   vector-effect: non-scaling-stroke;
 }
@@ -111,7 +125,7 @@
 
   fill: var(--hero-letter-fill);
   stroke: none;
-  /* Set from the scroll position by `HomeHeroFillFade`: 1, fading to 0. */
+  /* Set from the scroll position by `HomeHeroScroll`: 1, fading to 0. */
   opacity: var(--wordmark-fill, 1);
   /* The top edge drops away as it goes, so the fill rises from the bottom. A little slack round
      the other edges, so the finished letter is not trimmed. */
@@ -149,7 +163,7 @@
   display: block;
   width: 100%;
   aspect-ratio: 1758.662 / 383.776;
-  animation: wordmarkWipe 1.2s cubic-bezier(0.65, 0, 0.35, 1) 0.5s backwards;
+  animation: wordmarkWipe 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.2s backwards;
 }
 
 /* Percentages of the 1758.662 x 383.776 wordmark box. */
@@ -202,6 +216,8 @@
 }
 
 .availability {
+  --parallax: 0.25;
+  transform: translateY(calc(var(--hero-scroll, 0) * var(--parallax) * 1px));
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -299,4 +315,12 @@
 .hero[data-custom-cursor="true"] .availability,
 .hero[data-custom-cursor="true"] .more {
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro,
+  .more,
+  .availability {
+    transform: none;
+  }
 }

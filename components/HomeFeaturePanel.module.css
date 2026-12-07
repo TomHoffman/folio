@@ -1,4 +1,7 @@
-/* Desktop frame: 1824 x 958, 48px side gutter, 8px inset, 24px / 14px radii. */
+/*
+ * Desktop frame: 1824 x 958 in the Figma, here shortened to 1824 x 839 (and 8:9, not 4:5, on
+ * mobile). 48px side gutter, 8px inset, 24px / 14px radii.
+ */
 /*
  * The gap to the Clients title matches Clients → Featured projects: that section's margin
  * (4em, 6em from 1024px) plus the 2em top margin of the Featured title, less the 1em top
@@ -22,7 +25,7 @@
   box-sizing: border-box;
   display: flex;
   padding: 8px;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 8 / 9;
   border-radius: 24px;
   background-color: var(--feature-panel-bg);
 }
@@ -42,6 +45,6 @@
 
 @media (min-width: 768px) {
   .panel {
-    aspect-ratio: 1824 / 958;
+    aspect-ratio: 1824 / 839;
   }
 }

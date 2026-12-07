@@ -7,7 +7,18 @@
 
 export type Point = [number, number];
 
-export type Ledge = { left: number; right: number; top: number; bottom: number; radius: number };
+export type Ledge = {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  radius: number;
+  /**
+   * The container is open at the top: a ball over it sinks in and bounces on its inner floor,
+   * instead of resting on top.
+   */
+  open?: boolean;
+};
 
 export type Magnet = {
   x: number;
@@ -67,6 +78,8 @@ export type Ball = {
   contacts: Contact[];
   /** Gone over the side of the ledge: it now heads for the bottom of the page. */
   fallen: boolean;
+  /** Sunk into the open panel: it stays within its inner walls and bounces on its floor. */
+  inside: boolean;
   /** At rest: it stays exactly where it is until something hits it hard. */
   asleep: boolean;
   /** Where it was when it last moved, and how long ago. */
@@ -114,6 +127,10 @@ const WAKE_SPEED = 150;
 const SLEEP_DISTANCE = 1.5;
 const SLEEP_SECONDS = 0.4;
 const FLOOR: Material = { bounce: 0.5, rolling: 220 };
+/** The inside floor of the open panel: a livelier bounce than the page bottom. */
+const INSIDE_FLOOR: Material = { bounce: 0.62, rolling: 160 };
+/** The panel's padding: its inner walls and floor are this far in from its edge, px. */
+export const CONTAINER_INSET = 8;
 
 /** Notes a bounce so the ball can be drawn squashing; only the hardest since last read counts. */
 function noteHit(ball: Ball, nx: number, ny: number, speed: number) {
@@ -262,6 +279,7 @@ export function createBall(x: number, y: number, vx: number, radius: number): Ba
     hitNy: -1,
     contacts: [],
     fallen: false,
+    inside: false,
     asleep: false,
     rest: { x, y, time: 0 },
   };
@@ -496,16 +514,33 @@ function stepBall(ball: Ball, world: World, dt: number) {
   for (const letter of world.letters) collide(ball, letter, LETTER, dt);
 
   const { ledge } = world;
-  // Below the level of the ledge's top there's no way back onto it.
-  if (!ledge || ball.y > ledge.top) ball.fallen = true;
-  else if (ball.y + radius >= ledge.top - 1) collide(ball, ledgeOutline(ledge), PANEL, dt);
-
-  // Walls: the screen edges, and while falling past the panel its side, where there's room.
+  // Walls: the screen edges and the page bottom, or (inside the open panel) its inner walls and
+  // floor.
   let min = radius;
   let max = world.width - radius;
-  if (ball.fallen && ledge && ball.y > ledge.top + ledge.radius && ball.y < ledge.bottom) {
-    if (ball.x < (ledge.left + ledge.right) / 2) max = Math.max(min, ledge.left - radius);
-    else min = Math.min(max, ledge.right + radius);
+  let floor = world.floor;
+  let floorMaterial = FLOOR;
+  let onFloor = ball.fallen;
+
+  if (ledge && updateInside(ball, ledge)) {
+    min = ledge.left + CONTAINER_INSET + radius;
+    max = ledge.right - CONTAINER_INSET - radius;
+    floor = ledge.bottom - CONTAINER_INSET;
+    floorMaterial = INSIDE_FLOOR;
+    onFloor = true;
+  } else {
+    // Below the level of the ledge's top there's no way back onto it.
+    if (!ledge || ball.y > ledge.top) ball.fallen = true;
+    else if (!ledge.open && ball.y + radius >= ledge.top - 1) {
+      collide(ball, ledgeOutline(ledge), PANEL, dt);
+    }
+    onFloor = ball.fallen;
+
+    // While falling past the panel, its side, where there's room.
+    if (ball.fallen && ledge && ball.y > ledge.top + ledge.radius && ball.y < ledge.bottom) {
+      if (ball.x < (ledge.left + ledge.right) / 2) max = Math.max(min, ledge.left - radius);
+      else min = Math.min(max, ledge.right + radius);
+    }
   }
   if (ball.x < min) {
     ball.x = min;
@@ -523,11 +558,29 @@ function stepBall(ball: Ball, world: World, dt: number) {
     touch(ball, -1, 0);
   }
 
-  if (ball.fallen && ball.y + radius > world.floor) {
-    ball.y = world.floor - radius;
-    respond(ball, 0, -1, FLOOR, dt);
+  if (onFloor && ball.y + radius > floor) {
+    ball.y = floor - radius;
+    respond(ball, 0, -1, floorMaterial, dt);
     touch(ball, 0, -1);
   }
+}
+
+/**
+ * Whether the ball is inside the open panel. A ball whose centre sinks past the top of an open
+ * panel, between its inner walls, goes in; one that rises clear of the top comes out again.
+ */
+function updateInside(ball: Ball, ledge: Ledge): boolean {
+  const { radius } = ball;
+  if (!ball.inside) {
+    const within =
+      ball.x >= ledge.left + CONTAINER_INSET + radius &&
+      ball.x <= ledge.right - CONTAINER_INSET - radius;
+    if (ledge.open && within && ball.y >= ledge.top) ball.inside = true;
+  } else if (ball.y + radius < ledge.top) {
+    ball.inside = false;
+    ball.fallen = false;
+  }
+  return ball.inside;
 }
 
 /* ---------------------------------------------------------------------------
