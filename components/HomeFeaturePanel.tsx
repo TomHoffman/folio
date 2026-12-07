@@ -31,7 +31,8 @@ export function HomeFeaturePanel() {
   });
 
   const revealClass = isVisible ? enterStyles.enterMedia : enterStyles.revealPending;
-  // Same timing as the Clients grid and the first Featured projects card.
+  // Same timing as the Clients grid and the first Featured projects card. Used by the card grid
+  // only; the empty panel and organic cells do not animate in.
   const revealStyle = { "--enter-delay": "0.16s" } as CSSProperties;
 
   return (
@@ -44,7 +45,8 @@ export function HomeFeaturePanel() {
         </div>
       ) : (
         <>
-          <div className={`${styles.panel} ${revealClass}`} style={revealStyle}>
+          {/* No entrance animation: the panel stays where it is as the page loads. */}
+          <div className={styles.panel}>
             <div className={styles.cell}>
               {CARD_LAYOUT === "organic" ? <OrganicCardCells settings={settings} /> : null}
             </div>

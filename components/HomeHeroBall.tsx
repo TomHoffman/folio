@@ -22,8 +22,9 @@ import styles from "./HomeHeroBall.module.css";
 const LEDGE_RADIUS = 24;
 /** Gap between a button and a ball appearing below it (not used when balls start inside it). */
 const SPAWN_GAP = 20;
-/** Pause before the first ball appears, then between each ball appearing and dropping. */
-const APPEAR_DELAY_MS = 700;
+/** Pause before the first ball appears: long enough for the wordmark fill to wipe in. */
+const APPEAR_DELAY_MS = 1800;
+/** Pause between a ball appearing and dropping. */
 const DROP_DELAY_MS = 80;
 /** The slowest sideways drift a ball starts with, as a share of the fastest (the setting). */
 const DRIFT_MIN_SHARE = 0.58;

@@ -69,7 +69,7 @@ export function HomeHeroCursor() {
             <div
               ref={bubbleRef}
               className={styles.wrap}
-              style={{ opacity: visible ? 1 : 0 }}
+              data-visible={visible}
               aria-hidden="true"
             >
               <div

@@ -13,7 +13,7 @@ type HeroVersion = 1 | 2;
  *  1: the availability pill (Figma `6890:47343`); balls drop from its yellow dot.
  *  2: the earlier round + button; balls start at the centre just below it.
  */
-const HERO_VERSION = 1 as HeroVersion;
+const HERO_VERSION = 2 as HeroVersion;
 
 /** Whether the dot pulses while balls are launching. Switched off for now. */
 const SHOW_PULSE = false;

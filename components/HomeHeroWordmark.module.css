@@ -7,14 +7,16 @@
   --hero-button-border: #e2dfd9;
   /* The Figma SVGs are white; darken them for the light theme. */
   --hero-art-filter: brightness(0) saturate(100%);
+  --hero-letter-fill: #000;
 
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
-  min-height: 100vh;
-  min-height: 100svh;
+  /* Just short of the viewport, so the next section peeks in and signals there is more to scroll. */
+  min-height: 94vh;
+  min-height: 94svh;
   padding: clamp(3rem, 10.26vh, 8rem) 0 clamp(1.5rem, 4.95vh, 4rem);
 
   /* Clicking around the hero (it jolts the balls) must not select the wordmark or copy. */
@@ -33,6 +35,7 @@
   --hero-button-bg: #0a252f;
   --hero-button-border: #0e2f3c;
   --hero-art-filter: none;
+  --hero-letter-fill: #fff;
 }
 
 .intro {
@@ -67,9 +70,75 @@
   outline-offset: 4px;
 }
 
-.icon,
-.letter {
+.icon {
   filter: var(--hero-art-filter);
+}
+
+/*
+ * On page load the letters start as outlines (no fill, a stroke) and the fill is wiped in from
+ * left to right across the whole word, then the outline fades out. The balls wait for it to
+ * finish (`APPEAR_DELAY_MS`).
+ *
+ * `--wordmark-wipe` is how far across the word the wipe has got, 0 to 1. Each letter knows where
+ * it sits (`--l`, its left edge, and `--w`, its width, as shares of the word) and clips its own
+ * fill to match, so the edge moves in one line across all five letters.
+ */
+@property --wordmark-wipe {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+@keyframes wordmarkWipe {
+  from {
+    --wordmark-wipe: 0;
+  }
+
+  to {
+    --wordmark-wipe: 1;
+  }
+}
+
+.outline {
+  fill: none;
+  stroke: var(--hero-button-border);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  animation: wordmarkOutline 1.7s linear backwards;
+}
+
+/* Holds for most of the wipe, then fades as it finishes. */
+@keyframes wordmarkOutline {
+  0%,
+  75% {
+    stroke-opacity: 1;
+  }
+
+  100% {
+    stroke-opacity: 0;
+  }
+}
+
+.fill {
+  --progress: clamp(0, (var(--wordmark-wipe) - var(--l)) / var(--w), 1);
+
+  fill: var(--hero-letter-fill);
+  stroke: none;
+  /* A little slack round the other three edges, so the finished letter is not trimmed. */
+  clip-path: inset(
+    -2px calc(100% * (1 - var(--progress)) - 2px * var(--progress)) -2px -2px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .letters,
+  .outline {
+    animation: none;
+  }
+
+  .outline {
+    stroke-opacity: 0;
+  }
 }
 
 .wordmark {
@@ -85,6 +154,7 @@
   display: block;
   width: 100%;
   aspect-ratio: 1758.662 / 383.776;
+  animation: wordmarkWipe 1.2s cubic-bezier(0.65, 0, 0.35, 1) 0.5s backwards;
 }
 
 /* Percentages of the 1758.662 x 383.776 wordmark box. */
@@ -93,19 +163,26 @@
   top: 1.117%;
   height: 97.766%;
   max-width: none;
+  overflow: visible;
 }
 
 .letterA {
+  --l: 0;
+  --w: 0.21090;
   left: 0;
   width: 21.09%;
 }
 
 .letterH {
+  --l: 0.22779;
+  --w: 0.18591;
   left: 22.779%;
   width: 18.591%;
 }
 
 .letterO {
+  --l: 0.43518;
+  --w: 0.22157;
   top: 0;
   left: 43.518%;
   width: 22.157%;
@@ -113,11 +190,15 @@
 }
 
 .letterF1 {
+  --l: 0.67812;
+  --w: 0.15178;
   left: 67.812%;
   width: 15.178%;
 }
 
 .letterF2 {
+  --l: 0.84822;
+  --w: 0.15178;
   left: 84.822%;
   width: 15.178%;
 }

@@ -7,19 +7,35 @@
   width: 0;
   height: 0;
   pointer-events: none;
-  transition: opacity 300ms ease-out;
 }
 
-/* The same 40px bubble as the hero grid cards, white at 70%. */
+/*
+ * The same 40px bubble as the hero grid cards, but it inverts and greys whatever is behind it
+ * rather than being a flat colour: light over the dark page, dark grey over the white letters
+ * (and the other way round on the light theme). A backdrop filter keeps both neutral grey, which
+ * a blend mode could not (it tinted the grey brown). The fade is on the bubble, not the wrapper:
+ * an ancestor with opacity below 1 would stop the filter seeing the page.
+ */
+.wrap {
+  --bubble-filter: invert(1) grayscale(1) contrast(0.45) brightness(1.6);
+  --bubble-opacity: 0.9;
+}
+
+:global(html:not(.dark)) .wrap {
+  --bubble-filter: invert(1) grayscale(1) contrast(0.45);
+}
+
 .bubble {
   width: 40px;
   height: 40px;
   margin: -20px 0 0 -20px;
   border-radius: 9999px;
-  background-color: rgba(255, 255, 255, 0.7);
+  -webkit-backdrop-filter: var(--bubble-filter);
+  backdrop-filter: var(--bubble-filter);
+  opacity: 0;
+  transition: opacity 300ms ease-out;
 }
 
-/* White would vanish on the light page. */
-:global(html:not(.dark)) .bubble {
-  background-color: rgba(22, 22, 22, 0.7);
+.wrap[data-visible="true"] .bubble {
+  opacity: var(--bubble-opacity);
 }
