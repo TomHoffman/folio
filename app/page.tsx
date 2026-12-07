@@ -11,6 +11,8 @@ import mainStyles from "./main.module.css";
 const HOME_FEATURED_COUNT = 5;
 /** The card grid (`HomeCardGrid`) under the empty container. Hidden for now; true brings it back. */
 const SHOW_CARD_GRID = false;
+/** The ball tuning controls (`HomeHeroBallSettings`). Hidden for now; true brings them back. */
+const SHOW_BALL_SETTINGS = false;
 const homeFeaturedProjects = visibleProjectsForHomeFeatured.slice(0, HOME_FEATURED_COUNT);
 
 export default function HomePage() {
@@ -22,8 +24,7 @@ export default function HomePage() {
     >
       <HomeHeroWordmark />
       <HomeHeroBall />
-      {/* Temporary tuning controls: remove this line to hide them. */}
-      <HomeHeroBallSettings />
+      {SHOW_BALL_SETTINGS ? <HomeHeroBallSettings /> : null}
       {/* Scrolls up over the fixed wordmark. */}
       <div className={mainStyles.homeCover}>
         <HomeFeaturePanel gridBelow={SHOW_CARD_GRID} />

@@ -118,8 +118,32 @@
   }
 }
 
+/* The open claw's head from Figma: a square with a dot, centred on the pointer. */
+.clawBox {
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  color: #275c71;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.clawBox svg {
+  display: block;
+  stroke: currentColor;
+}
+
+.wrap[data-visible="true"] .clawBox {
+  opacity: 1;
+}
+
+.clawBox[data-pulse] {
+  animation: boxPulse 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .box[data-pulse] {
+  .box[data-pulse],
+  .clawBox[data-pulse] {
     animation: none;
   }
 }

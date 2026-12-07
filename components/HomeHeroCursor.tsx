@@ -6,6 +6,10 @@ import styles from "./HomeHeroCursor.module.css";
 
 /**
  * Which cursor the hero shows:
+ * - "clawBox": the open claw's head from Figma ("Website 2027", node `6942:60964`), a square with
+ *   a dot in the middle, centred on the pointer. It pulses like "box" when a click drops a ball.
+ *   (The full claw, which grabbed and carried balls, is kept in the "claw cursor experiment"
+ *   git stash.)
  * - "box": the crosshair in a square from Figma ("Website 2027", node `6925:59075`,
  *   `/images/home/cursor/crosshair.svg`), drawn on the page so it can pulse, growing a little
  *   and brightening, when a click drops a ball.
@@ -13,7 +17,7 @@ import styles from "./HomeHeroCursor.module.css";
  * - "crosshair": two fine hairlines that lighten or grey whatever is behind them.
  * - "bubble": the earlier translucent bubble.
  */
-const CURSOR_STYLE = "box" as "box" | "boxSystem" | "crosshair" | "bubble";
+const CURSOR_STYLE = "clawBox" as "clawBox" | "box" | "boxSystem" | "crosshair" | "bubble";
 
 /** Fired on the hero by `HomeHeroBall` when a click there drops a ball. */
 export const HERO_BALL_CLICK_EVENT = "heroballclick";
@@ -73,7 +77,8 @@ export function HomeHeroCursor() {
     };
     const onLeave = () => setVisible(false);
     const onClick = () => setClicks((count) => count + 1);
-    const pulseOn = CURSOR_STYLE === "box" ? HERO_BALL_CLICK_EVENT : "click";
+    const pulseOn =
+      CURSOR_STYLE === "box" || CURSOR_STYLE === "clawBox" ? HERO_BALL_CLICK_EVENT : "click";
 
     hero.addEventListener("pointerenter", onMove);
     hero.addEventListener("pointermove", onMove);
@@ -100,7 +105,14 @@ export function HomeHeroCursor() {
               data-visible={visible}
               aria-hidden="true"
             >
-              {CURSOR_STYLE === "box" ? (
+              {CURSOR_STYLE === "clawBox" ? (
+                <div key={clicks} className={styles.clawBox} data-pulse={clicks > 0 || undefined}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <rect x="0.5" y="0.5" width="15" height="15" />
+                    <rect x="5.5" y="5.5" width="5" height="5" rx="2.5" />
+                  </svg>
+                </div>
+              ) : CURSOR_STYLE === "box" ? (
                 <div key={clicks} className={styles.box} data-pulse={clicks > 0 || undefined}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- a 16px cursor, as is */}
                   <img src="/images/home/cursor/crosshair.svg" width={16} height={16} alt="" />
