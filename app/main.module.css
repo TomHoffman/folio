@@ -28,6 +28,19 @@
   margin-top: 0;
 }
 
+/*
+ * Home: everything after the hero. It has the page background and sits above the fixed wordmark
+ * (and the balls in it), so on scroll it slides up and covers them.
+ */
+.homeCover {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  background-color: var(--color-background);
+}
+
 @media (min-width: 768px) {
   .main {
     margin-top: 200px;

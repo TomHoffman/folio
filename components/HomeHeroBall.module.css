@@ -1,9 +1,24 @@
-/* A zero-size anchor at the top left of the page content; balls are positioned from it. */
+/*
+ * Two zero-size anchors that balls are positioned from. `layer` is at the top left of the page
+ * content and scrolls with it, above the sections that cover the hero: balls resting on the
+ * panel, or falling the page, are in it. `heroLayer` is fixed to the viewport, under those
+ * sections (`homeCover`, z-index 2), so they cover the balls still in the hero's letters.
+ */
 .layer {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 20;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.heroLayer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1;
   width: 0;
   height: 0;
   pointer-events: none;

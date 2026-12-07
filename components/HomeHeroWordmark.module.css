@@ -75,13 +75,12 @@
 }
 
 /*
- * On page load the letters start as outlines (no fill, a stroke) and the fill is wiped in from
- * left to right across the whole word, then the outline fades out. The balls wait for it to
- * finish (`APPEAR_DELAY_MS`).
+ * On page load the letters start as outlines (no fill, a stroke) and the fills are wiped in
+ * from the bottom up, all together, with a gentle ease in and out. The outlines stay, and the
+ * fills fade out again as the page scrolls (`HomeHeroFillFade`). The balls are timed to reach
+ * the letters as the wipe finishes (`WIPE_END_MS`).
  *
- * `--wordmark-wipe` is how far across the word the wipe has got, 0 to 1. Each letter knows where
- * it sits (`--l`, its left edge, and `--w`, its width, as shares of the word) and clips its own
- * fill to match, so the edge moves in one line across all five letters.
+ * `--wordmark-wipe` is the wipe's progress, 0 to 1.
  */
 @property --wordmark-wipe {
   syntax: "<number>";
@@ -99,52 +98,48 @@
   }
 }
 
+/* The outline stays: it is all that is left once the fill has faded out on scroll. */
 .outline {
   fill: none;
   stroke: var(--hero-button-border);
   stroke-width: 1.5px;
   vector-effect: non-scaling-stroke;
-  animation: wordmarkOutline 1.7s linear backwards;
-}
-
-/* Holds for most of the wipe, then fades as it finishes. */
-@keyframes wordmarkOutline {
-  0%,
-  75% {
-    stroke-opacity: 1;
-  }
-
-  100% {
-    stroke-opacity: 0;
-  }
 }
 
 .fill {
-  --progress: clamp(0, (var(--wordmark-wipe) - var(--l)) / var(--w), 1);
+  --progress: var(--wordmark-wipe);
 
   fill: var(--hero-letter-fill);
   stroke: none;
-  /* A little slack round the other three edges, so the finished letter is not trimmed. */
+  /* Set from the scroll position by `HomeHeroFillFade`: 1, fading to 0. */
+  opacity: var(--wordmark-fill, 1);
+  /* The top edge drops away as it goes, so the fill rises from the bottom. A little slack round
+     the other edges, so the finished letter is not trimmed. */
   clip-path: inset(
-    -2px calc(100% * (1 - var(--progress)) - 2px * var(--progress)) -2px -2px
+    calc(100% * (1 - var(--progress)) - 2px * var(--progress)) -2px -2px -2px
   );
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .letters,
-  .outline {
+  .letters {
     animation: none;
-  }
-
-  .outline {
-    stroke-opacity: 0;
   }
 }
 
+/*
+ * The wordmark stays fixed to the viewport while the intro and button scroll away with the page
+ * and the sections after the hero (`homeCover`) scroll up over it. `bottom` puts it where it sat
+ * at the bottom of the hero: the 6% of the viewport the hero leaves free (it is 94% tall), plus
+ * the hero's own bottom padding.
+ */
 .wordmark {
+  position: fixed;
+  left: 0;
+  bottom: calc(6vh + clamp(1.5rem, 4.95vh, 4rem));
+  bottom: calc(6svh + clamp(1.5rem, 4.95vh, 4rem));
   box-sizing: border-box;
   width: 100%;
-  margin: auto 0 0;
+  margin: 0;
   padding: 3rem 4.02% 0 4.38%;
   line-height: 0;
 }
@@ -167,22 +162,16 @@
 }
 
 .letterA {
-  --l: 0;
-  --w: 0.21090;
   left: 0;
   width: 21.09%;
 }
 
 .letterH {
-  --l: 0.22779;
-  --w: 0.18591;
   left: 22.779%;
   width: 18.591%;
 }
 
 .letterO {
-  --l: 0.43518;
-  --w: 0.22157;
   top: 0;
   left: 43.518%;
   width: 22.157%;
@@ -190,15 +179,11 @@
 }
 
 .letterF1 {
-  --l: 0.67812;
-  --w: 0.15178;
   left: 67.812%;
   width: 15.178%;
 }
 
 .letterF2 {
-  --l: 0.84822;
-  --w: 0.15178;
   left: 84.822%;
   width: 15.178%;
 }

@@ -22,8 +22,14 @@ import styles from "./HomeHeroBall.module.css";
 const LEDGE_RADIUS = 24;
 /** Gap between a button and a ball appearing below it (not used when balls start inside it). */
 const SPAWN_GAP = 20;
-/** Pause before the first ball appears: long enough for the wordmark fill to wipe in. */
-const APPEAR_DELAY_MS = 1800;
+/**
+ * When the wordmark's fill has finished wiping in, from the first paint: the wipe's 0.5s hold
+ * plus its 1.2s run in `HomeHeroWordmark.module.css`. The first ball is timed to reach the
+ * letters then.
+ */
+const WIPE_END_MS = 1700;
+/** Fewest pixels between the button and the panel's top for a new ball to be launched. */
+const LAUNCH_ROOM = 120;
 /** Pause between a ball appearing and dropping. */
 const DROP_DELAY_MS = 80;
 /** The slowest sideways drift a ball starts with, as a share of the fastest (the setting). */
@@ -70,9 +76,21 @@ const RIPPLES = {
   four: { stiffness: 6400, damping: 14, kick: 7 },
 };
 
+/**
+ * A ball lives in one of two frames. In the `hero` frame (the viewport) it is in the fixed hero:
+ * it bounces off the letters, which do not move when the page scrolls, and sections scrolling up
+ * cover it. Once it lands on the panel below the hero, or falls past it, it is in the `page`
+ * frame: in page coordinates, resting on the panel and riding up with it, or falling down the
+ * page to the bottom.
+ */
+type Frame = "hero" | "page";
+
+type Worlds = { hero: World; page: World };
+
 type Dropped = {
   ball: Ball;
   element: HTMLSpanElement;
+  frame: Frame;
   /** False while it hangs below the button before its drop. */
   moving: boolean;
   /** Impact squash and its rate of change, with the normal it acts along. */
@@ -112,18 +130,22 @@ type Dropped = {
  */
 export function HomeHeroBall() {
   const layerRef = useRef<HTMLDivElement>(null);
+  const heroLayerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    /** Balls in the page frame: scrolls with the page, above the sections that cover the hero. */
     const layer = layerRef.current;
+    /** Balls in the hero frame: fixed to the viewport, under those sections. */
+    const heroLayer = heroLayerRef.current;
     const root = layer?.parentElement;
-    if (!layer || !root) return;
+    if (!layer || !heroLayer || !root) return;
     const button = root.querySelector("[data-ball-origin]");
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const balls: Dropped[] = [];
     /** The mouse, in viewport coordinates. Null when it is outside the page or this is touch. */
     let pointer: { x: number; y: number } | null = null;
-    let world: World | null = null;
+    let world: Worlds | null = null;
     let frame = 0;
     let previousTime = 0;
     let cancelled = false;
@@ -137,8 +159,12 @@ export function HomeHeroBall() {
       timers.add(timer);
     };
 
-    /** Everything in coordinates relative to the layer, so it scrolls with the page. */
-    const measure = (): World => {
+    /**
+     * The two worlds. The hero's: the letters in viewport coordinates (they stay put as the page
+     * scrolls), with no panel. The page's: the panel and the bottom of the page, in coordinates
+     * relative to the page layer so they scroll with it, with no letters.
+     */
+    const measure = (): Worlds => {
       const origin = layer.getBoundingClientRect();
       const relative = (node: Element) => {
         const box = node.getBoundingClientRect();
@@ -153,45 +179,56 @@ export function HomeHeroBall() {
         (node) =>
           placeLetter(
             LETTER_SHAPES[node.dataset.ballLetter as keyof typeof LETTER_SHAPES],
-            relative(node),
+            node.getBoundingClientRect(),
           ),
       );
       const panel = root.querySelector("[data-ball-ledge]");
       const box = panel ? relative(panel) : null;
-      return {
+      const settings = ballSettings.get();
+      const magnet = (x: number, y: number) =>
+        pointer && !reducedMotion && settings.magnet > 0
+          ? { x, y, reach: settings.magnetReach, strength: settings.magnet }
+          : null;
+      const shared = {
         width: document.documentElement.clientWidth,
-        letters,
-        ledge: box
-          ? {
-              left: box.left,
-              right: box.left + box.width,
-              top: box.top,
-              bottom: box.top + box.height,
-              radius: LEDGE_RADIUS,
-            }
-          : null,
-        // The body, not the scroll height, which the balls themselves could stretch.
-        floor: document.body.getBoundingClientRect().bottom - origin.top,
-        gravity: ballSettings.get().gravity,
-        bounce: ballSettings.get().bounce,
-        magnet:
-          pointer && !reducedMotion && ballSettings.get().magnet > 0
+        gravity: settings.gravity,
+        bounce: settings.bounce,
+        jelly: settings.jelly,
+        jellySpeed: settings.jellySpeed,
+      };
+      return {
+        hero: {
+          ...shared,
+          letters,
+          ledge: null,
+          // Nothing catches a ball here: it passes on to the page frame before it gets that far.
+          floor: 1e7,
+          magnet: pointer ? magnet(pointer.x, pointer.y) : null,
+        },
+        page: {
+          ...shared,
+          letters: [],
+          ledge: box
             ? {
-                x: pointer.x - origin.left,
-                y: pointer.y - origin.top,
-                reach: ballSettings.get().magnetReach,
-                strength: ballSettings.get().magnet,
+                left: box.left,
+                right: box.left + box.width,
+                top: box.top,
+                bottom: box.top + box.height,
+                radius: LEDGE_RADIUS,
               }
             : null,
-        jelly: ballSettings.get().jelly,
-        jellySpeed: ballSettings.get().jellySpeed,
+          // The body, not the scroll height, which the balls themselves could stretch.
+          floor: document.body.getBoundingClientRect().bottom - origin.top,
+          magnet: pointer ? magnet(pointer.x - origin.left, pointer.y - origin.top) : null,
+        },
       };
     };
 
     const draw = (item: Dropped) => {
       const { ball, element, squash, squashNx, squashNy } = item;
       // Never past the page bottom, even by a nudge from another ball: it would add scroll.
-      const y = world ? Math.min(ball.y, world.floor - ball.radius) : ball.y;
+      const floor = world ? world[item.frame].floor : Infinity;
+      const y = Math.min(ball.y, floor - ball.radius);
 
       const deformed =
         Math.abs(squash) > 0.002 ||
@@ -216,7 +253,7 @@ export function HomeHeroBall() {
           ripple3: item.ripple3,
           ripple4: item.ripple4,
           time: performance.now() / 1000,
-          floorGap: world ? world.floor - y : Infinity,
+          floorGap: floor - y,
         });
         settle(item, outline);
         const shape = ballShape(outline);
@@ -294,17 +331,19 @@ export function HomeHeroBall() {
     const refresh = () => {
       const next = measure();
       if (world) {
-        for (const { ball } of balls) {
-          if (next.width !== world.width) {
-            ball.x *= next.width / world.width;
+        for (const { ball, frame: where } of balls) {
+          const before = world[where];
+          const now = next[where];
+          if (now.width !== before.width) {
+            ball.x *= now.width / before.width;
             ball.asleep = false;
             ball.rest.time = 0;
           }
-          if (!ball.asleep) continue;
+          if (!ball.asleep || where === "hero") continue;
           const shift = ball.fallen
-            ? next.floor - world.floor
-            : next.ledge && world.ledge
-              ? next.ledge.top - world.ledge.top
+            ? now.floor - before.floor
+            : now.ledge && before.ledge
+              ? now.ledge.top - before.ledge.top
               : 0;
           ball.y += shift;
           ball.rest.y += shift;
@@ -392,21 +431,83 @@ export function HomeHeroBall() {
       return active;
     };
 
+    /** The moving balls in one frame. */
+    const inFrame = (where: Frame) =>
+      balls.filter((item) => item.moving && item.frame === where).map((item) => item.ball);
+
+    /**
+     * Moves a ball from the hero frame to the page frame, keeping it where it is on screen:
+     * from then on it rests on the panel, or falls the page, and scrolls with the page.
+     */
+    const toPage = (item: Dropped, pageTop: number) => {
+      const { ball } = item;
+      ball.y -= pageTop;
+      ball.rest = { x: ball.x, y: ball.y, time: 0 };
+      // Not below the panel's top yet, so it can still land on it.
+      ball.fallen = false;
+      ball.asleep = false;
+      item.frame = "page";
+      layer.appendChild(item.element);
+    };
+
+    /**
+     * A ball in the hero that the top of the panel reaches joins the page frame, resting on the
+     * panel. That covers a ball falling onto it, and one sitting in the letters (in the gap in
+     * the H, say) as the panel rises up to it: the panel scoops it up and carries it along on
+     * its top edge instead of covering it.
+     */
+    const landOnPanel = (page: World, pageTop: number) => {
+      if (!page.ledge) return;
+      const top = page.ledge.top + pageTop;
+      for (const item of balls) {
+        const { ball } = item;
+        if (item.frame !== "hero" || !item.moving) continue;
+        if (ball.y + ball.radius < top) continue;
+        // Set on top of the panel, so a ball reached from below is lifted onto it, not buried.
+        ball.y = Math.min(ball.y, top - ball.radius);
+        toPage(item, pageTop);
+      }
+    };
+
+    /** Scrolling moves the panel, so balls in the hero may have just been reached by it. */
+    const scoopOnScroll = () => {
+      const current = refresh();
+      landOnPanel(current.page, layer.getBoundingClientRect().top);
+      wake();
+    };
+
+    /** A ball let go behind the risen panel falls out of sight for good: take it away. */
+    const clearLost = () => {
+      for (let i = balls.length - 1; i >= 0; i--) {
+        const { ball, frame: where, element } = balls[i];
+        if (where === "hero" && ball.y - ball.radius > window.innerHeight + 200) {
+          element.remove();
+          balls.splice(i, 1);
+        }
+      }
+    };
+
     const tick = (time: number) => {
       frame = 0;
       const current = refresh();
-      const moving = dropping();
+      // Where the page is scrolled to: the page frame's origin in the viewport.
+      const pageTop = layer.getBoundingClientRect().top;
       // Capped so a stalled or background tab doesn't make the balls jump.
       const elapsed = Math.min(0.05, previousTime ? (time - previousTime) / 1000 : 1 / 60);
       let remaining = Math.min(elapsed, previousTime ? elapsed : MAX_STEP);
       previousTime = time;
 
-      let awake = moving.some((ball) => !ball.asleep);
+      let awake = balls.some((item) => item.moving && !item.ball.asleep);
       while (awake && remaining > 0) {
         const dt = Math.min(MAX_STEP, remaining);
         remaining -= dt;
-        awake = stepBalls(moving, current, dt);
+        // Each frame's balls move in their own world. Balls reaching the panel pass across.
+        const heroAwake = stepBalls(inFrame("hero"), current.hero, dt);
+        landOnPanel(current.page, pageTop);
+        const pageAwake = stepBalls(inFrame("page"), current.page, dt);
+        awake = heroAwake || pageAwake;
       }
+      clearLost();
       // A ball that has just landed is still easing back after the physics has stopped.
       const easing = springs(elapsed);
       balls.forEach(draw);
@@ -431,13 +532,11 @@ export function HomeHeroBall() {
      * `inside` (the pill's dot), otherwise below the button.
      */
     const spawnPoint = (radius: number) => {
-      const origin = layer.getBoundingClientRect();
+      // In viewport coordinates, which is the hero frame.
       const box = button!.getBoundingClientRect();
-      const x = box.left + box.width / 2 - origin.left;
+      const x = box.left + box.width / 2;
       const inside = button!.getAttribute("data-ball-origin") === "inside";
-      const y = inside
-        ? box.top + box.height / 2 - origin.top
-        : box.bottom - origin.top + SPAWN_GAP + radius;
+      const y = inside ? box.top + box.height / 2 : box.bottom + SPAWN_GAP + radius;
       return { x, y };
     };
 
@@ -458,7 +557,7 @@ export function HomeHeroBall() {
       const { sizeMin, sizeMax, drift } = ballSettings.get();
       const low = Math.min(sizeMin, sizeMax);
       const size = low + Math.random() * (Math.max(sizeMin, sizeMax) - low);
-      const radius = Math.min(size / 2, current.width / 2);
+      const radius = Math.min(size / 2, current.hero.width / 2);
       const direction = Math.random() < 0.5 ? -1 : 1;
       const slowest = drift * DRIFT_MIN_SHARE;
       const spawn = spawnPoint(radius);
@@ -472,10 +571,11 @@ export function HomeHeroBall() {
       element.className = styles.ball;
       element.style.width = element.style.height = `${radius * 2}px`;
       colourBall(element, ballSettings.get().mixed);
-      layer.appendChild(element);
+      heroLayer.appendChild(element);
       const item: Dropped = {
         ball,
         element,
+        frame: "hero",
         moving: false,
         squash: 0,
         squashRate: 0,
@@ -523,21 +623,39 @@ export function HomeHeroBall() {
       const { sizeMin, sizeMax } = ballSettings.get();
       const radius = Math.max(sizeMin, sizeMax) / 2;
       const { x, y } = spawnPoint(radius);
-      return balls.some(({ ball }) => Math.hypot(ball.x - x, ball.y - y) < radius + ball.radius);
+      return balls.some(
+        ({ ball, frame: where }) =>
+          where === "hero" && Math.hypot(ball.x - x, ball.y - y) < radius + ball.radius,
+      );
     };
 
-    // No launches once the hero has scrolled right out of view. The timer keeps running, so they
-    // pick up again on the way back, unless the button has paused them.
-    let heroInView = true;
     const hero = button?.closest("section");
-    const heroObserver = new IntersectionObserver((entries) => {
-      heroInView = entries[entries.length - 1].isIntersecting;
-    });
-    if (hero) heroObserver.observe(hero);
+    // Once the next section has scrolled all the way up over the hero, the balls fixed to it are
+    // hidden: near the bottom of the page, where the covering sections end, they would show
+    // through under the footer.
+    const heroCovered = () => !hero || window.scrollY >= hero.offsetHeight;
+    const syncVisibility = () => {
+      heroLayer.style.visibility = heroCovered() ? "hidden" : "";
+    };
+    syncVisibility();
+    window.addEventListener("scroll", syncVisibility, { passive: true });
+    window.addEventListener("scroll", scoopOnScroll, { passive: true });
+
+    // No launches once the button has scrolled out of view, or the panel has risen too close to
+    // it for a ball to fall. The timer keeps running, so they pick up again on the way back,
+    // unless the button has paused them.
+    const launchBlocked = () => {
+      const ledge = refresh().page.ledge;
+      if (!button) return false;
+      if (button.getBoundingClientRect().bottom < 0) return true;
+      if (!ledge) return false;
+      const { y } = spawnPoint(Math.max(ballSettings.get().sizeMax, 24) / 2);
+      return ledge.top + layer.getBoundingClientRect().top < y + LAUNCH_ROOM;
+    };
 
     const launch = () => {
       // Also skipped while hidden or blocked, so balls don't heap up on one spot and burst apart.
-      if (!heroInView || document.hidden || spawnTaken()) return;
+      if (launchBlocked() || document.hidden || spawnTaken()) return;
       const item = addBall();
       if (item) later(() => drop(item), DROP_DELAY_MS);
     };
@@ -562,6 +680,7 @@ export function HomeHeroBall() {
     const applySettings = () => {
       const next = ballSettings.get();
       layer.style.setProperty("--ball-colour", next.colour);
+      heroLayer.style.setProperty("--ball-colour", next.colour);
       if (next.organic !== applied.organic) balls.forEach(draw);
       if (next.mixed !== applied.mixed) balls.forEach((item) => colourBall(item.element, next.mixed));
       if (next.maxBalls < applied.maxBalls) trim();
@@ -578,10 +697,35 @@ export function HomeHeroBall() {
       relayout();
     };
     layer.style.setProperty("--ball-colour", applied.colour);
+    heroLayer.style.setProperty("--ball-colour", applied.colour);
     const unsubscribeSettings = ballSettings.subscribe(applySettings);
     const unsubscribeClear = ballSettings.onClear(() => {
       balls.splice(0).forEach((item) => item.element.remove());
     });
+
+    /**
+     * How long to wait before the first ball appears. It does not wait for the wipe to finish:
+     * it is let go early enough that, falling from under the button, it reaches the letters just
+     * as the wipe completes. The fall is worked out from gravity and the height of the letter
+     * below the button.
+     */
+    const firstBallDelay = () => {
+      if (reducedMotion) return 0;
+      const { gravity, sizeMin, sizeMax } = ballSettings.get();
+      const radius = (sizeMin + sizeMax) / 4;
+      const spawn = spawnPoint(radius);
+      const letters = Array.from(root.querySelectorAll("[data-ball-letter]")).map((node) => {
+        const box = node.getBoundingClientRect();
+        return { left: box.left, right: box.right, top: box.top };
+      });
+      // The letter under the ball, else the nearest the right height.
+      const below = letters.filter((letter) => spawn.x >= letter.left && spawn.x <= letter.right);
+      const top = Math.min(...(below.length ? below : letters).map((letter) => letter.top));
+      const fall = Math.sqrt((2 * Math.max(0, top - spawn.y - radius)) / gravity) * 1000;
+      const paint = performance.getEntriesByName("first-contentful-paint")[0];
+      const elapsed = performance.now() - (paint?.startTime ?? 0);
+      return Math.max(0, WIPE_END_MS - fall - DROP_DELAY_MS - elapsed);
+    };
 
     // Wait for fonts, so the button is where it will stay.
     document.fonts.ready.then(() => {
@@ -599,7 +743,7 @@ export function HomeHeroBall() {
         if (ballPlayback.isPlaying()) start();
         // With reduced motion, show one ball sitting still until play is pressed.
         else if (reducedMotion) addBall();
-      }, APPEAR_DELAY_MS);
+      }, firstBallDelay());
     });
 
     // Recent scroll positions, and how much of this gesture's speed the balls have been given.
@@ -649,10 +793,10 @@ export function HomeHeroBall() {
     // The cursor draws balls in. Balls at rest in its field are woken, as it moves or the page
     // scrolls under it; ones it can't shift settle again.
     const wakeNearCursor = () => {
-      const { magnet } = refresh();
-      if (!magnet) return;
-      for (const { ball } of balls) {
-        if (ball.asleep && magnetField(ball, magnet) > 0) wakeBall(ball, dropping());
+      const current = refresh();
+      for (const { ball, frame: where } of balls) {
+        const { magnet } = current[where];
+        if (magnet && ball.asleep && magnetField(ball, magnet) > 0) wakeBall(ball, dropping());
       }
       wake();
     };
@@ -687,9 +831,10 @@ export function HomeHeroBall() {
       unsubscribeSettings();
       unsubscribeClear();
       resizeObserver.disconnect();
-      heroObserver.disconnect();
       window.removeEventListener("resize", relayout);
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", syncVisibility);
+      window.removeEventListener("scroll", scoopOnScroll);
       window.removeEventListener("scroll", wakeNearCursor);
       window.removeEventListener("pointermove", onPointerMove);
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);
@@ -698,5 +843,10 @@ export function HomeHeroBall() {
     };
   }, []);
 
-  return <div ref={layerRef} className={styles.layer} aria-hidden="true" />;
+  return (
+    <>
+      <div ref={layerRef} className={styles.layer} aria-hidden="true" />
+      <div ref={heroLayerRef} className={styles.heroLayer} aria-hidden="true" />
+    </>
+  );
 }

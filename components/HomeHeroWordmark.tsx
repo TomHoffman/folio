@@ -1,5 +1,6 @@
 import { HomeHeroBallToggle } from "./HomeHeroBallToggle";
 import { HomeHeroCursor } from "./HomeHeroCursor";
+import { HomeHeroFillFade } from "./HomeHeroFillFade";
 import styles from "./HomeHeroWordmark.module.css";
 
 /** The letter outlines from the Figma SVGs, drawn inline so the fill and stroke can be animated. */
@@ -31,6 +32,7 @@ export function HomeHeroWordmark() {
 
       <HomeHeroBallToggle />
       <HomeHeroCursor />
+      <HomeHeroFillFade />
 
       <h1 className={styles.wordmark}>
         <span className="sr-only">Tom Hoffman</span>

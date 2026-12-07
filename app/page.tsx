@@ -21,14 +21,17 @@ export default function HomePage() {
       <HomeHeroBall />
       {/* Temporary tuning controls: remove this line to hide them. */}
       <HomeHeroBallSettings />
-      <HomeFeaturePanel />
-      <LogoGrid
-        title="Clients"
-        indicatorColor="secondary"
-        revealOnScroll
-        className={mainStyles.homeLogoGridBeforeProjects}
-      />
-      <HomeFeaturedGrids projects={homeFeaturedProjects} />
+      {/* Scrolls up over the fixed wordmark. */}
+      <div className={mainStyles.homeCover}>
+        <HomeFeaturePanel />
+        <LogoGrid
+          title="Clients"
+          indicatorColor="secondary"
+          revealOnScroll
+          className={mainStyles.homeLogoGridBeforeProjects}
+        />
+        <HomeFeaturedGrids projects={homeFeaturedProjects} />
+      </div>
     </main>
   );
 }
